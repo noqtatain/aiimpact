@@ -59,7 +59,11 @@ export function insertTasks(list = TASKS) {
 }
 
 export function seed({ quiet = false } = {}) {
-  if (one('SELECT COUNT(*) AS n FROM users').n > 0) return null;
+  if (one('SELECT COUNT(*) AS n FROM users').n > 0) {
+    // Lets the host's ADMIN_PASSWORD env var set or reset the admin password on any restart.
+    if (process.env.ADMIN_PASSWORD) run(`UPDATE users SET password_hash = ? WHERE role = 'admin' AND username = 'admin'`, hashSecret(process.env.ADMIN_PASSWORD));
+    return null;
+  }
   const creds = {
     admin: { username: 'admin', password: process.env.ADMIN_PASSWORD || randomCode(14) },
     evaluators: [1, 2].map((i) => ({ username: `evaluator${i}`, password: randomCode(12) })),
