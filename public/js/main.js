@@ -61,7 +61,6 @@ async function login(as = location.hash === '#/staff' ? 'staff' : 'participant',
         <p class="muted small">Administrators and human evaluators.</p>
         <form id="login-form" novalidate>
           <div class="field"><label for="u">Username</label><input id="u" name="username" type="text" autocomplete="username" required autocapitalize="none"></div>
-          <div class="field"><label for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="current-password" required></div>
           <div id="login-err" class="alert bad" hidden role="alert"></div>
           <button class="btn btn-primary" style="width:100%;margin-top:.5rem" type="submit">Sign in</button>
         </form>

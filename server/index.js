@@ -74,14 +74,15 @@ app.post('/api/login', (req, res) => {
   const { username, password, as } = req.body || {};
   const key = `${req.ip}`;
   if (loginThrottled(key)) throw new Rule('Too many failed attempts. Please wait 15 minutes.', 429);
-  // Participants sign in with ID + access key only in 'code' access mode; staff always use username + password.
+  // Participants sign in with ID + access key only in 'code' access mode.
+  // ponytail: staff sign in by username only (owner's request). Anyone who knows a staff username gets that role.
   const asParticipant = as === 'participant';
   if (asParticipant && getSetting('participant_access') !== 'code') throw new Rule('Participants join by entering their name.', 403);
   const name = String(username || '').trim();
   const u = one(`SELECT * FROM users WHERE username = ? AND active = 1 AND role ${asParticipant ? "= 'participant'" : "!= 'participant'"}`, asParticipant ? name.toUpperCase() : name);
-  if (!u || !verifySecret(password || '', u.password_hash)) {
+  if (!u || (asParticipant && !verifySecret(password || '', u.password_hash))) {
     noteLoginFailure(key);
-    throw new Rule(asParticipant ? 'Participant ID or access key not recognised.' : 'Username or password not recognised.', 401);
+    throw new Rule(asParticipant ? 'Participant ID or access key not recognised.' : 'Username not recognised.', 401);
   }
   clearLoginFailures(key);
   res.set('Set-Cookie', sessionCookie(createSession(u.id, asParticipant ? PARTICIPANT_HOURS : undefined), secureCookies, asParticipant ? PARTICIPANT_HOURS : undefined));
