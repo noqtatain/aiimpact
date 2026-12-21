@@ -460,7 +460,9 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Something went wrong on the server. Your previous answers are saved.' });
 });
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve('server/index.js')) {
+// Start unless loaded by `node --test` (tests call app.listen themselves). Not an argv[1] check:
+// hosts like Hostinger launch the app through a wrapper script, so argv[1] is not this file.
+if (!process.env.NODE_TEST_CONTEXT) {
   seed();
   run('DELETE FROM sessions WHERE expires_at < ?', now());
   const port = Number(process.env.PORT) || 3000;
