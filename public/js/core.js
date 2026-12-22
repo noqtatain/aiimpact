@@ -87,13 +87,15 @@ export const dt = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { dateSt
 export const tm = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
 export const CONDITIONS = { 1: 'No AI', 2: 'AI from start', 3: 'Attempt first, then AI', 4: 'Attempt, AI, critical evaluation' };
 // Human-in-the-loop banks (design 'hitl3') use three different conditions under the same numbers.
-export const HITL_CONDITIONS = { 1: 'Human only', 2: 'AI only (as-is)', 3: 'Human-in-the-loop' };
+export const HITL_CONDITIONS = { 1: 'Human only', 2: 'Direct AI adoption', 3: 'Human-in-the-loop' };
 export const condLabels = (design) => (design === 'hitl3' ? HITL_CONDITIONS : CONDITIONS);
-export const condBadge = (c, design) => (c ? html`<span class="badge"><span class="dot cond-${c}"></span>C${c} · ${condLabels(design)[c]}</span>` : html`<span class="badge">Unassigned</span>`);
+export const HITL_COLORS = ['#0d9488', '#2563eb', '#7c3aed']; // C1 teal · C2 blue · C3 purple
+export const condDot = (c, design) => (design === 'hitl3' ? `hcond-${c}` : `cond-${c}`);
+export const condBadge = (c, design) => (c ? html`<span class="badge"><span class="dot ${condDot(c, design)}"></span>C${c} · ${condLabels(design)[c]}</span>` : html`<span class="badge">Unassigned</span>`);
 export const STATUS = { registered: ['Not started', ''], consented: ['Consented', 'blue'], profiled: ['Profile done', 'blue'], main: ['Main tasks', 'warn'],
   final: ['Final assessment', 'warn'], completed: ['Completed', 'good'], withdrawn: ['Withdrawn', 'bad'] };
 export const statusBadge = (s) => html`<span class="badge ${STATUS[s]?.[1] || ''}">${STATUS[s]?.[0] || s}</span>`;
-export const LOGO = html`<span class="logo"><span class="logo-mark" aria-hidden="true">C</span><span>Cognition &amp; GenAI Study</span></span>`;
+export const LOGO = html`<span class="logo"><span class="logo-mark" aria-hidden="true">C</span><span>Human-in-the-Loop AI Study</span></span>`;
 
 export function download(filename, text, type = 'text/csv') {
   const a = document.createElement('a');

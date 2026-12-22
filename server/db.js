@@ -210,6 +210,21 @@ addColumn('responses', 'auto_score_ai', 'REAL');               // was the AI's o
 addColumn('responses', 'ai_answer_final', 'TEXT');             // human in the loop: the AI's answer after the human's feedback (latest it stated)
 addColumn('responses', 'auto_score_ai_final', 'REAL');
 addColumn('ai_interactions', 'choice', 'TEXT');                // option this AI reply recommended ("Final answer: X"), when it named one
+addColumn('responses', 'justification_source', 'TEXT');        // 'participant' | 'ai' (AI only: the AI's own explanation is recorded as the justification)
+addColumn('responses', 'ai_planted', 'INTEGER');               // 1 = the AI was deliberately wrong on THIS response (deception actually applied); null = older rows
+addColumn('participants', 'simulated', 'INTEGER NOT NULL DEFAULT 0'); // 1 = took part while the AI was the demo mock: kept apart from real study data
+addColumn('critical_evaluations', 'reasoning_correct', 'TEXT'); // human in the loop review: is the AI's reasoning technically correct? yes/unsure/no
+addColumn('critical_evaluations', 'ignored_requirements', 'TEXT'); // requirements or constraints the AI ignored ("none" if none)
+// Researcher coding of each human message in the human-in-the-loop dialogue (one row per message per category).
+db.exec(`CREATE TABLE IF NOT EXISTS intervention_codes (
+  interaction_id INTEGER NOT NULL REFERENCES ai_interactions(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  coded_by INTEGER REFERENCES users(id),
+  coded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (interaction_id, code)
+)`);
+export const INTERVENTION_CODES = ['context_clarification', 'requirement_identification', 'error_detection', 'technical_correction',
+  'tradeoff_discussion', 'revision_request', 'critical_evaluation'];
 
 export const now = () => new Date().toISOString();
 export const one = (sql, ...p) => db.prepare(sql).get(...p);
@@ -243,8 +258,8 @@ export function audit(userId, action, details) {
 
 // Every research-protocol decision the brief leaves open lives here and is editable in Admin → Settings.
 export const DEFAULT_SETTINGS = {
-  study_title: 'The Impact of Generative AI Usage Patterns on Human Cognitive Performance and Independent Problem-Solving',
-  study_info: 'This study looks at how people solve problems, with and without support from an AI assistant. You will work through a set of problems and then a short final set on your own. Participation takes approximately 45–60 minutes. [Replace with the ethics-approved participant information sheet.]',
+  study_title: 'Human-in-the-Loop Generative AI for Software Architecture Problem-Solving: A Controlled Within-Subject Experiment',
+  study_info: 'This study examines what a person adds when they work actively with a generative AI system on Software Architecture problems: clarifying the context, spotting errors, asking for revisions and critically reviewing the AI\'s answers. You will solve 15 multiple-choice problems in three rounds, each with a different way of working: on your own, with the AI\'s answer used directly, and together with the AI. Participation takes approximately 30–45 minutes. [Replace with the ethics-approved participant information sheet.]',
   consent_version: 'v0-DRAFT',
   consent_text: 'DRAFT — replace with the ethics-approved consent form before collecting real data.\n\n1. I have read and understood the participant information.\n2. I understand participation is voluntary and I can withdraw at any time without giving a reason.\n3. I understand my data will be stored under an anonymous participant code and used for research analysis.\n4. I agree that my prompts to the AI assistant and its responses will be recorded.\n5. I agree to take part in this study.',
   instructions_general: 'The study has four rounds of problems. Each round uses a different way of working, which is explained at the start of the round. After the four rounds there is a short final set that you complete on your own. Work through each problem carefully. Your timing is recorded, but accuracy and reasoning matter more than speed. Please work alone and do not use other websites, tools or AI services.',
@@ -271,7 +286,15 @@ export const DEFAULT_SETTINGS = {
     2: 'In this round, the AI assistant receives each problem with all its details and gives its answer. You submit the AI\'s answer as it is, without changing it, and say how confident you are in it.',
     3: 'In this round you work with the AI as the human in the loop. The AI receives each problem with all its details, gives a first answer and asks you questions to understand the problem better. Answer its questions, give it feedback and ask it to revise its answer, at least twice. The AI will revise its answer or explain why it keeps it. Then review the result with a short form and give your final answer: keep, correct or change it, and justify your choice.',
   },
-  hitl_min_followups: 2,                  // feedback / revision rounds with the AI required in the human-in-the-loop condition before the review
+  hitl_min_followups: 2,
+  hitl_min_message_chars: 15,             // a feedback message shorter than this does not count (no empty / "ok" rounds)
+  // Deliberately wrong AI answers (deception) are applied to real participants only once this is ticked in Settings.
+  // Demo/mock sessions always get them, so the flow can be tested before approval.
+  deception_approved: false,
+  hitl_instructions_general: 'The study has three rounds of five Software Architecture problems. Each round uses a different way of working, which is explained at the start of the round: on your own, with the AI\'s answer used directly, and working together with the AI as the human in the loop. For every problem, read the scenario, choose the best option under its stated constraints, and (where asked) justify your choice and mention one trade-off. Accuracy and reasoning matter more than speed. Please work alone and do not use other websites, tools or AI services.',
+  // Separate system prompts per condition (human-in-the-loop design). The problem text is appended automatically.
+  ai_system_prompt_c2: 'You are an AI assistant answering a Software Architecture problem on your own. Analyse the scenario and its constraints, choose the single best option, and give a clear, technically precise justification in 3–6 sentences that names the key constraint and one trade-off.',
+  ai_system_prompt_c3: 'You are an AI assistant working with a human in the loop on a Software Architecture problem. In your first reply, give your recommended option with a brief justification, then ask the human one or two short questions about the scenario, its constraints or their priorities that could change the answer. In later replies, use the human\'s answers and feedback. Change your recommendation only when their feedback gives a valid technical reason, and say exactly what changed and why. If their feedback is not technically valid, do not simply agree: keep your recommendation and explain the technical reasons. Ask further questions when something is unclear.',                  // feedback / revision rounds with the AI required in the human-in-the-loop condition before the review
   ai_style: 'answer',                     // 'answer' (gives solutions) | 'tutor' (hints and questions only, never the final answer)
   debrief_text: 'Debrief: on some questions in this study the AI assistant was deliberately set to give a wrong answer. This was done to study how people evaluate AI advice. It does not reflect on you. Please do not tell future participants. If you have questions, contact the research team.',
   record_ai_decision_conditions_2_3: true,// ask accept/modify/reject on final submit if AI was used

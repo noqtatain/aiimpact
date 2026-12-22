@@ -8,7 +8,7 @@ export function datasets() {
   const crit = all('SELECT id, key FROM rubric_criteria ORDER BY bank, sort_order, id');
 
   // display_name is deliberately excluded: exports carry the anonymous code only.
-  const participants = all(`SELECT p.code AS participant_code, p.bank, p.condition_order, p.form_order, p.status, p.demographics, p.created_at,
+  const participants = all(`SELECT p.code AS participant_code, p.simulated, p.bank, p.condition_order, p.form_order, p.status, p.demographics, p.created_at,
                               p.started_at, p.completed_at, p.self_estimate, p.self_estimate_total, c.consent_version, c.agreed_at AS consented_at, c.withdrawn_at
                             FROM participants p LEFT JOIN consents c ON c.participant_id = p.id ORDER BY p.id`)
     .map(({ demographics, ...p }) => {
@@ -22,13 +22,21 @@ export function datasets() {
                        JOIN human_scores h ON h.assignment_id = a.id JOIN rubric_criteria c ON c.id = h.criterion_id
                        WHERE a.completed_at IS NOT NULL GROUP BY 1, 2, 3`)) perCrit.set(`${r.response_id}:${r.answer_kind}:${r.key}`, r.mean);
 
-  const responses = all(`SELECT r.id AS response_id, p.code AS participant_code, t.bank, r.round, r.condition, r.mode, r.phase, t.task_set, t.id AS task_id,
+  const responses = all(`SELECT r.id AS response_id, p.code AS participant_code, p.simulated, t.bank, r.round AS stage_order, r.condition, r.mode, r.phase, t.task_set AS form, t.id AS task_id,
                            t.external_id AS item_id, json_extract(t.meta, '$.topic_id') AS topic_id, t.title AS task_title, t.category AS task_category, t.answer_type, r.step,
                            r.started_at, r.initial_answer, r.justification_initial, r.initial_submitted_at, r.ai_unlocked_at, r.eval_opened_at,
-                           r.ai_answer, r.auto_score_ai, r.ai_answer_final, r.auto_score_ai_final, r.final_answer, r.justification_final, r.final_submitted_at, r.time_initial_ms, r.time_total_ms, r.attempts,
+                           r.ai_answer AS ai_initial_answer, r.auto_score_ai AS ai_initial_correct,
+                           (SELECT i.response_text FROM ai_interactions i WHERE i.response_id = r.id AND i.step = 'auto' AND i.response_text IS NOT NULL ORDER BY i.id DESC LIMIT 1) AS ai_initial_explanation,
+                           r.ai_answer_final AS ai_final_answer, r.auto_score_ai_final AS ai_final_correct,
+                           (SELECT i.response_text FROM ai_interactions i WHERE i.response_id = r.id AND i.response_text IS NOT NULL ORDER BY i.id DESC LIMIT 1) AS ai_final_explanation,
+                           (SELECT json_group_array(i.choice) FROM ai_interactions i WHERE i.response_id = r.id AND i.response_text IS NOT NULL) AS ai_recommendation_per_turn,
+                           (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.step != 'auto' AND i.error IS NULL AND i.response_text IS NOT NULL) AS negotiation_rounds,
+                           (SELECT i.model FROM ai_interactions i WHERE i.response_id = r.id AND i.response_text IS NOT NULL ORDER BY i.id LIMIT 1) AS ai_model,
+                           r.final_answer, r.justification_final, r.justification_source, r.final_submitted_at, r.time_initial_ms, r.time_total_ms, r.attempts,
                            r.answer_changed, r.edit_distance, r.ai_decision, r.mental_effort,
                            r.auto_score_initial, r.auto_score_final, r.confidence_initial, r.confidence_final, r.focus_losses,
-                           t.ai_misleading, t.ai_planted_answer, (r.final_answer = t.ai_planted_answer) AS followed_planted_ai,
+                           t.ai_misleading AS item_designated_incorrect_ai, COALESCE(r.ai_planted, t.ai_misleading) AS ai_deliberately_incorrect, t.ai_planted_answer,
+                           (r.final_answer = t.ai_planted_answer) AS followed_planted_ai,
                            (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.error IS NULL) AS ai_prompt_count
                          FROM responses r JOIN participants p ON p.id = r.participant_id JOIN tasks t ON t.id = r.task_id
                          ORDER BY p.id, r.phase DESC, r.round, t.sort_order, t.id`)
@@ -50,7 +58,7 @@ export function datasets() {
                                JOIN participants p ON p.id = r.participant_id ORDER BY i.id`);
 
   const critical_evaluations = all(`SELECT c.response_id, p.code AS participant_code, r.task_id, c.agrees, c.believes_correct,
-                                      c.errors_found, c.accepted_parts, c.modified_parts, c.decision, c.justification,
+                                      c.reasoning_correct, c.ignored_requirements, c.errors_found, c.accepted_parts, c.modified_parts, c.decision, c.justification,
                                       c.started_at, c.submitted_at
                                     FROM critical_evaluations c JOIN responses r ON r.id = c.response_id
                                     JOIN participants p ON p.id = r.participant_id ORDER BY c.id`);
@@ -62,11 +70,16 @@ export function datasets() {
                             JOIN rubric_criteria c ON c.id = h.criterion_id JOIN responses r ON r.id = a.response_id
                             JOIN participants p ON p.id = r.participant_id ORDER BY a.id, c.sort_order`);
 
-  const tasks = all(`SELECT id AS task_id, bank, external_id AS item_id, json_extract(meta, '$.form') AS form, json_extract(meta, '$.topic_id') AS topic_id,
-                       json_extract(meta, '$.correct_option_id') AS correct_option_id, justify, phase, task_set, category, ai_misleading, ai_planted_answer, title, answer_type, correct_answer, tolerance, time_limit_sec, sort_order, active
-                     FROM tasks ORDER BY bank, phase DESC, sort_order, id`);
+  const tasks = all(`SELECT t.id AS task_id, t.bank, b.status AS bank_status, json_extract(meta, '$.review_status') AS validation_status, b.id AS question_version, external_id AS item_id, json_extract(meta, '$.form') AS form,
+                       json_extract(meta, '$.topic_id') AS topic_id, json_extract(meta, '$.topic') AS topic, json_extract(meta, '$.correct_option_id') AS correct_option_id,
+                       json_extract(meta, '$.reference_rationale') AS expert_explanation, json_extract(meta, '$.expected_tradeoff') AS expected_tradeoff, justify, phase, task_set, category, ai_misleading, ai_planted_answer, t.title, answer_type, correct_answer, tolerance, time_limit_sec, sort_order, active
+                     FROM tasks t LEFT JOIN banks b ON b.id = t.bank ORDER BY t.bank, phase DESC, sort_order, t.id`);
 
-  return { participants, responses, ai_interactions, critical_evaluations, human_scores, tasks };
+  const intervention_codes = all(`SELECT c.interaction_id, i.response_id, p.code AS participant_code, c.code, c.coded_at
+                                  FROM intervention_codes c JOIN ai_interactions i ON i.id = c.interaction_id JOIN responses r ON r.id = i.response_id
+                                  JOIN participants p ON p.id = r.participant_id ORDER BY c.interaction_id, c.code`);
+
+  return { participants, responses, ai_interactions, critical_evaluations, human_scores, tasks, intervention_codes };
 }
 
 const cell = (v) => {

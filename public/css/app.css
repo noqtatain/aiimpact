@@ -258,3 +258,18 @@ dialog .d-foot { padding: .9rem 1.4rem; border-top: 1px solid var(--border); dis
 .scale-11 .choice { font-size: .8rem; padding: .5rem 0; }
 @media (max-width: 600px) { .scale-11 { grid-template-columns: repeat(6, 1fr); } }
 @media (max-width: 600px) { .p-main.stage-consent { margin-top: 1rem; padding: 0 .75rem; }.study-copy { padding: 1.5rem !important; }.study-copy h1 { font-size: 1.78rem; }.hero-flow { gap: .25rem; font-size: .62rem; }.hero-flow b { width: 8px; }.hero-flow span:nth-of-type(2) { display: none; }.study-art { min-height: 260px; }.ai-core { scale: .82; }.orbit-one { width: 210px; height: 210px; }.orbit-two { width: 280px; height: 135px; }.art-card-top { left: 5%; top: 12%; }.art-card-bottom { right: 4%; bottom: 13%; }.hero-actions { align-items: flex-start; flex-direction: column; gap: .75rem; } }
+
+/* Human-in-the-loop design: one colour per condition. C1 teal · C2 blue · C3 purple. */
+:root { --hc1: #0d9488; --hc2: #2563eb; --hc3: #7c3aed; }
+.hcond-1 { background: var(--hc1); } .hcond-2 { background: var(--hc2); } .hcond-3 { background: var(--hc3); }
+.theme-c1 > .card:first-child { border-top: 4px solid var(--hc1); }
+.theme-c2 > .card:first-child, .theme-c2 .ai-panel { border-top: 4px solid var(--hc2); }
+.theme-c3 > .card:first-child, .theme-c3 .ai-panel { border-top: 4px solid var(--hc3); }
+.theme-c1 .stepper span.now { background: var(--hc1); border-color: var(--hc1); }
+.theme-c3 .stepper span.now { background: var(--hc3); border-color: var(--hc3); }
+.theme-c3 .mode-banner { background: #f3edff; color: #5b21b6; border: 1px solid #d9c8ff; }
+.theme-c2 .mode-banner { background: #eaf1ff; color: #1d4ed8; border: 1px solid #c7d7fe; }
+.loop-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .6rem; margin-bottom: 1rem; }
+.loop-stages .stage { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .6rem .75rem; background: var(--surface-2); font-size: .9rem; }
+.loop-stages .stage.changed { border-color: var(--hc3); background: #f7f2ff; }
+.stage-label { display: block; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: .2rem; }

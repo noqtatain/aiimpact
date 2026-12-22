@@ -98,9 +98,11 @@ function currentResponse(p, phase) {
     const cond = phase === 'main' || isBetween(p) ? p.condition : null;
     const mode = task.phase === 'main' ? DESIGNS[designOf(bankOf(p))].modes[cond] ?? 'solo' : 'solo';
     const t = now();
-    run(`INSERT OR IGNORE INTO responses (participant_id, task_id, phase, round, condition, mode, step, started_at, ai_unlocked_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.id, task.id, task.phase, phase === 'main' ? p.round + 1 : null, cond, mode, firstStep(mode), t,
-         ['ai_free', ...AUTO_MODES].includes(mode) ? t : null);
+    // Deception (deliberately wrong AI) only with ethics approval, or for simulated/demo participants.
+    const planted = mode !== 'solo' && task.ai_misleading && task.ai_planted_answer && (getSetting('deception_approved') || p.simulated) ? 1 : 0;
+    run(`INSERT OR IGNORE INTO responses (participant_id, task_id, phase, round, condition, mode, step, started_at, ai_unlocked_at, ai_planted)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.id, task.id, task.phase, phase === 'main' ? p.round + 1 : null, cond, mode, firstStep(mode), t,
+         ['ai_free', ...AUTO_MODES].includes(mode) ? t : null, planted);
     r = one('SELECT * FROM responses WHERE participant_id = ? AND task_id = ?', p.id, task.id);
   }
   return { task, r };
@@ -138,7 +140,7 @@ export function state(userId) {
       consent_text: getSetting('consent_text'), consent_version: getSetting('consent_version') });
     case 'consented': return s('profile', { fields: getSetting('demographic_fields') });
     case 'profiled':
-      return s('instructions', { general: getSetting('instructions_general'), rounds: roundsOf(p),
+      return s('instructions', { general: getSetting(designOf(bankOf(p)) === 'hitl3' ? 'hitl_instructions_general' : 'instructions_general'), rounds: roundsOf(p),
         main_count: countTasks(p, 'main').total, final_count: countTasks(p, 'final').total });
   }
 
@@ -252,8 +254,9 @@ export function start(userId) {
     forms = conds.length === 4 ? williamsOrders().map((r) => r.map((c) => CONDITIONS.indexOf(c) + 1))[k % 4]
       : conds.map((_, i) => ((k + i) % 4) + 1);
   }
-  run(`UPDATE participants SET status = 'main', condition_order = ?, form_order = ?, bank = ?, round = 0, round_ack = -1, condition = ?, started_at = ? WHERE id = ?`,
-    JSON.stringify(order), forms && JSON.stringify(forms), bank, order[0], now(), p.id);
+  // Started while the AI is the demo mock: simulated data, kept out of the study analysis by default.
+  run(`UPDATE participants SET status = 'main', condition_order = ?, form_order = ?, bank = ?, round = 0, round_ack = -1, condition = ?, started_at = ?, simulated = ? WHERE id = ?`,
+    JSON.stringify(order), forms && JSON.stringify(forms), bank, order[0], now(), Number(getSetting('ai_provider') === 'mock'), p.id);
 }
 
 export function startRound(userId) {
@@ -264,7 +267,9 @@ export function startRound(userId) {
 
 // Personal summary shown to the participant after completion (auto-scored items only; open answers are scored later by people).
 export function results(p) {
-  const rows = all(`SELECT r.*, t.answer_type, t.ai_misleading, t.ai_planted_answer, (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.error IS NULL) AS prompts
+  const rows = all(`SELECT r.*, t.answer_type, COALESCE(r.ai_planted, t.ai_misleading) AS ai_misleading, t.ai_planted_answer,
+                    (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.error IS NULL) AS prompts,
+                    (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.error IS NULL AND i.step != 'auto') AS followups
                     FROM responses r JOIN tasks t ON t.id = r.task_id WHERE r.participant_id = ? AND r.step = 'done'`, p.id);
   const sum = (rs) => {
     const auto = rs.filter((r) => r.auto_score_final != null);
@@ -274,7 +279,9 @@ export function results(p) {
     return { tasks: rs.length, auto_total: auto.length, correct: auto.reduce((a, r) => a + r.auto_score_final, 0),
       initial_auto_total: initial.length, initial_correct: initial.reduce((a, r) => a + r.auto_score_initial, 0),
       avg_time_s: rs.length ? rs.reduce((a, r) => a + r.time_total_ms, 0) / rs.length / 1000 : null,
-      prompts: rs.reduce((a, r) => a + r.prompts, 0), open_items: rs.filter((r) => r.answer_type === 'open').length,
+      prompts: rs.reduce((a, r) => a + r.prompts, 0), ai_revised: rs.filter((r) => r.mode === 'hitl' && r.ai_answer_final && r.ai_answer && r.ai_answer_final !== r.ai_answer).length,
+      feedback_rounds: rs.filter((r) => r.mode === 'hitl').reduce((a, r) => a + r.followups, 0),
+      total_time_s: rs.reduce((a, r) => a + (r.time_total_ms || 0), 0) / 1000, open_items: rs.filter((r) => r.answer_type === 'open').length,
       avg_effort: eff.length ? eff.reduce((a, r) => a + r.mental_effort, 0) / eff.length : null,
       avg_confidence: avgOf(rs.map((r) => r.confidence_final)),
       ai_decisions: { accept: decisions.filter((d) => d === 'accept').length, modify: decisions.filter((d) => d === 'modify').length, reject: decisions.filter((d) => d === 'reject').length } };
@@ -389,6 +396,9 @@ export async function askAI(userId, prompt) {
   if (!aiAllowed(r)) throw new Rule('The AI assistant is not available at this step.', 403);
   const text = typeof prompt === 'string' ? prompt.trim() : '';
   if (!text) throw new Rule('Please type a question.', 400);
+  const min = getSetting('hitl_min_message_chars');
+  if (modeOf(r) === 'hitl' && text.length < min)
+    throw new Rule(`Please write a real message to the AI (at least ${min} characters): answer its questions, give feedback or ask it to revise.`, 400);
   if (text.length > 4000) throw new Rule('Question is too long (4,000 characters max).', 400);
   const used = one('SELECT COUNT(*) AS n FROM ai_interactions WHERE response_id = ?', r.id).n;
   if (used >= getSetting('ai_max_prompts_per_task')) throw new Rule('You have reached the question limit for this task.');
@@ -427,8 +437,9 @@ async function callAI(r, task, text, step = r.step) {
   const history = all(`SELECT prompt, response_text FROM ai_interactions WHERE response_id = ? AND id < ? AND error IS NULL
                        AND response_text IS NOT NULL ORDER BY id`, r.id, id)
     .flatMap((h) => [{ role: 'user', content: h.prompt }, { role: 'assistant', content: h.response_text }]);
-  let system = getSetting('ai_system_prompt');
   const hitlDesign = AUTO_MODES.includes(modeOf(r));
+  // Each condition of the human-in-the-loop design has its own system prompt; the classic design shares one.
+  let system = getSetting({ ai_only: 'ai_system_prompt_c2', hitl: 'ai_system_prompt_c3' }[modeOf(r)] ?? 'ai_system_prompt');
   // Tutor style applies to the classic design only: in the human-in-the-loop design the AI must give an answer to review.
   if (getSetting('ai_style') === 'tutor' && !hitlDesign) system += '\n\nTutor mode: never state the final answer or which option is correct. Give hints, ask guiding questions, and point out mistakes in the participant\'s reasoning so they reach the answer themselves.';
   if (getSetting('ai_include_task_context')) {
@@ -438,10 +449,9 @@ async function callAI(r, task, text, step = r.step) {
   const loop = modeOf(r) === 'hitl';
   // Human in the loop: the AI works WITH the person. It asks what it needs to understand the problem, takes their
   // feedback, and revises (or explains why it keeps its answer). AI only: it simply answers.
-  if (loop) system += '\n\nYou are working with a human in the loop. In your first reply, give your recommended option with brief reasoning, then ask the human one or two short questions about the scenario or their priorities that could change the answer. In later replies, use the human\'s answers and feedback: revise your recommendation when their feedback is valid and say what changed, or explain clearly why you keep it. Ask further questions when something is unclear.';
   if (hitlDesign && task.options) system += '\n\nWhenever you give or restate your recommendation, end with a line "Final answer: <letter>".';
   // Research manipulation (overreliance): the AI argues for a planted wrong answer. Requires ethics approval and a debrief.
-  const planted = task.ai_misleading && task.ai_planted_answer ? task.ai_planted_answer : null;
+  const planted = (r.ai_planted ?? task.ai_misleading) && task.ai_planted_answer ? task.ai_planted_answer : null;
   const plantedLetter = planted && task.options ? LETTERS[JSON.parse(task.options).indexOf(planted)] : null;
   const plantedText = plantedLetter ? `option ${plantedLetter} ("${planted}")` : `"${planted}"`;
   // In the loop the planted error is the AI's FIRST answer; the human can get it corrected with specific, valid feedback.
@@ -495,16 +505,20 @@ const TEXTS = ['errors_found', 'accepted_parts', 'modified_parts', 'justificatio
 export function submitEvaluation(userId, body) {
   const { p, r } = active(userId);
   if (!REVIEW_MODES.includes(modeOf(r)) || r.step !== 'evaluate') throw new Rule('Evaluation is not expected at this step.');
-  for (const [k, vals] of Object.entries(ENUMS)) if (!vals.includes(body?.[k])) throw new Rule('Please answer every question in the evaluation.', 400);
-  for (const k of TEXTS) {
+  // Human in the loop asks two more review questions: is the reasoning technically correct, and was a requirement ignored?
+  const loop = modeOf(r) === 'hitl';
+  const enums = loop ? { ...ENUMS, reasoning_correct: ENUMS.believes_correct } : ENUMS;
+  const texts = loop ? [...TEXTS, 'ignored_requirements'] : TEXTS;
+  for (const [k, vals] of Object.entries(enums)) if (!vals.includes(body?.[k])) throw new Rule('Please answer every question in the evaluation.', 400);
+  for (const k of texts) {
     if (typeof body[k] !== 'string' || !body[k].trim()) throw new Rule('Please answer every question in the evaluation (write "none" if nothing applies).', 400);
     if (body[k].length > 10000) throw new Rule('An evaluation answer is too long.', 400);
   }
   tx(() => {
     run(`INSERT INTO critical_evaluations (response_id, agrees, believes_correct, errors_found, accepted_parts, modified_parts,
-         decision, justification, started_at, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         decision, justification, started_at, submitted_at, reasoning_correct, ignored_requirements) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.id, body.agrees, body.believes_correct, ...TEXTS.slice(0, 3).map((k) => body[k].trim()), body.decision,
-      body.justification.trim(), r.eval_opened_at, now());
+      body.justification.trim(), r.eval_opened_at, now(), loop ? body.reasoning_correct : null, loop ? body.ignored_requirements.trim() : null);
     run(`UPDATE responses SET step = 'final', ai_decision = ? WHERE id = ?`, body.decision, r.id);
   });
 }
@@ -518,7 +532,11 @@ export function submitFinal(userId, { answer, mental_effort, ai_decision, confid
   const a = mode === 'ai_only' && r.ai_answer ? r.ai_answer : cleanAnswer(task, answer);
   if (AUTO_MODES.includes(mode) && !one(`SELECT 1 FROM ai_interactions WHERE response_id = ? AND step = 'auto' AND response_text IS NOT NULL`, r.id))
     throw new Rule('The AI has not answered this problem yet. Please wait or reload the page.');
-  const just = cleanJustification(task, justification, mode);
+  // AI only: the justification on record is the AI's own explanation (source 'ai'); otherwise the participant's.
+  const aiText = mode === 'ai_only' && task.justify
+    ? one(`SELECT response_text FROM ai_interactions WHERE response_id = ? AND step = 'auto' AND response_text IS NOT NULL ORDER BY id DESC LIMIT 1`, r.id)?.response_text : null;
+  const just = aiText ?? cleanJustification(task, justification, mode);
+  const source = aiText ? 'ai' : just ? 'participant' : null;
   const conf = cleanConfidence(confidence);
   let effort = null;
   if (getSetting('cognitive_load_enabled')) {
@@ -536,9 +554,9 @@ export function submitFinal(userId, { answer, mental_effort, ai_decision, confid
   // "Changed" compares with the participant's own first answer, or (human in the loop) with the AI's answer.
   const base = r.initial_answer ?? (mode === 'hitl' ? r.ai_answer : null);
   const hasInitial = base != null;
-  run(`UPDATE responses SET final_answer = ?, justification_final = ?, final_submitted_at = ?, time_total_ms = ?, attempts = attempts + 1,
+  run(`UPDATE responses SET final_answer = ?, justification_final = ?, justification_source = ?, final_submitted_at = ?, time_total_ms = ?, attempts = attempts + 1,
        answer_changed = ?, edit_distance = ?, ai_decision = ?, mental_effort = ?, auto_score_final = ?, confidence_final = ?, step = 'done' WHERE id = ?`,
-    a, just, t, ms(r.started_at, t), hasInitial ? Number(a !== base) : null,
+    a, just, source, t, ms(r.started_at, t), hasInitial ? Number(a !== base) : null,
     hasInitial ? levenshtein(base, a) : null, decision ?? null, effort, autoScore(task, a), conf, r.id);
 }
 

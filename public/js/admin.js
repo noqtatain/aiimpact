@@ -1,6 +1,6 @@
 // Research administrator console.
 import { api, html, raw, mount, $, $$, busy, toast, dialog, confirmBox, LOGO, dt, pct, num, secs,
-  CONDITIONS, condLabels, condBadge, statusBadge, STATUS, download, formData, logout } from './core.js?v=3';
+  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=4';
 
 let root, me, charts = [], designs = {};
 const ICON = (d) => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
@@ -8,6 +8,7 @@ const NAV = [
   ['overview', 'Overview', ICON('<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>')],
   ['participants', 'Participants', ICON('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/>')],
   ['tasks', 'Tasks', ICON('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>')],
+  ['interventions', 'Interventions', ICON('<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/><path d="M8 9h8M8 13h5"/>')],
   ['evaluation', 'Evaluation', ICON('<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2h9"/>')],
   ['settings', 'Settings', ICON('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>')],
   ['export', 'Data export', ICON('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>')],
@@ -36,14 +37,15 @@ async function route() {
   show(page, html`<div class="skeleton" style="height:60px;margin-bottom:1rem"></div><div class="kpis">${[1, 2, 3, 4].map(() => html`<div class="skeleton"></div>`)}</div>`);
   try {
     designs = Object.fromEntries((await api('GET', '/api/admin/banks')).banks.map((b) => [b.id, b.design]));
-    const pages = { overview, participants: id ? participantDetail : participants, tasks, evaluation, settings, export: exportPage, audit };
+    const pages = { overview, participants: id ? participantDetail : participants, tasks, interventions, evaluation, settings, export: exportPage, audit };
     await (pages[page] || overview)(page, id);
   } catch (e) { show(page, html`<div class="alert bad">${e.message}</div>`); }
 }
 
 // ======================= Overview =======================
 const COLORS = { c1: '#2a78d6', c2: '#eb6834', c3: '#1baf7a', c4: '#eda100', accept: '#6250d6', modify: '#eda100', reject: '#e34948', navy: '#1c3664' };
-const CC = [COLORS.c1, COLORS.c2, COLORS.c3, COLORS.c4];
+const CLASSIC_CC = [COLORS.c1, COLORS.c2, COLORS.c3, COLORS.c4];
+let CC = CLASSIC_CC; // per-condition colours; the human-in-the-loop design uses teal / blue / purple
 let filters = {};
 
 async function overview(page) {
@@ -59,6 +61,7 @@ async function overview(page) {
     ${activeBank?.status === 'draft' && activeBank.id !== 'sample' && html`<div class="alert warn" style="margin-bottom:1rem"><strong>Pilot mode:</strong> new participants are starting on the DRAFT bank “${activeBank.title}”. Its items are not yet expert-reviewed or piloted: treat this data as pilot data only. Change it in <a href="#/settings">Settings → Question banks</a>.</div>`}
     <form class="filters" id="filters" aria-label="Filters">
       <div class="field"><label for="f-bank">Question bank</label><select id="f-bank" name="bank">${B.banks.map((b) => html`<option value="${b.id}">${b.title}${b.id === B.active ? ' (active)' : ''}</option>`)}</select></div>
+      <div class="field"><label for="f-data">Data</label><select id="f-data" name="data"><option value="real">Real study data</option><option value="simulated">Simulated (demo)</option><option value="all">All</option></select></div>
       <div class="field"><label for="f-cond">Condition</label><select id="f-cond" name="condition"><option value="">All</option>${Object.entries(condLabels(designs[filters.bank])).map(([c, l]) => html`<option value="${c}">C${c} · ${l}</option>`)}</select></div>
       <div class="field"><label for="f-status">Status</label><select id="f-status" name="status"><option value="">All</option>${Object.entries(STATUS).map(([k, [l]]) => html`<option value="${k}">${l}</option>`)}</select></div>
       <div class="field"><label for="f-task">Task</label><select id="f-task" name="task_id"><option value="">All tasks</option>${tasksList.map((t) => html`<option value="${t.id}">${t.phase === 'final' ? '[Final] ' : ''}${t.title}</option>`)}</select></div>
@@ -96,8 +99,11 @@ function renderDash(a) {
   const k = a.kpis, bc = a.by_condition;
   const metricSel = (id) => html`<select id="${id}" class="btn-sm" style="width:auto"><option value="auto">Auto-scored accuracy (%)</option><option value="human">Human rubric mean (0–4)</option></select>`;
   const H3 = a.design === 'hitl3';
+  CC = H3 ? HITL_COLORS : CLASSIC_CC;
   mount($('#dash'), html`
-    ${H3 ? hitl3Card(a) : html`${hitlCard(a)}${summaryCard(a)}`}
+    ${a.data === 'real' && a.simulated_participants ? html`<div class="alert info" style="margin-bottom:1rem">${a.simulated_participants} simulated (demo-mode) participant${a.simulated_participants === 1 ? ' is' : 's are'} hidden. Choose <em>Data → Simulated</em> to see them; they are never pooled with study data.</div>` : ''}
+    ${a.data !== 'real' ? html`<div class="alert warn" style="margin-bottom:1rem"><strong>${a.data === 'simulated' ? 'Simulated data only' : 'Real and simulated data together'}:</strong> demo-mode sessions with the mock AI are included. Do not report these numbers.</div>` : ''}
+    ${H3 ? html`${hitl3Card(a)}${hitl3Detail(a)}` : html`${hitlCard(a)}${summaryCard(a)}`}
     <h3 style="margin:1.5rem 0 .75rem">Detailed numbers</h3>
     <div class="kpis">
       ${kpi('Registered', k.registered, `${k.not_started} not started`)}
@@ -500,7 +506,12 @@ async function settings(page) {
       </div>
       ${selS('ai_style', 'Assistant style', { answer: 'Answer mode: gives full solutions (like a standard chatbot)', tutor: 'Tutor mode: hints and guiding questions only, never the final answer' })}
       ${chk('ai_include_task_context', 'Give the assistant the current problem text as context')}
-      ${ta('ai_system_prompt', 'System prompt', 4, 'Keep identical across conditions for comparability')}
+      ${ta('ai_system_prompt', 'System prompt (classic 4-condition design)', 4, 'Keep identical across conditions for comparability')}
+      <p class="section-label">Human-in-the-loop design: a separate system prompt per condition (the problem text is added automatically)</p>
+      ${ta('ai_system_prompt_c2', 'C2 · Direct AI adoption system prompt', 3)}
+      ${ta('ai_system_prompt_c3', 'C3 · Human-in-the-loop system prompt', 5, 'keep the rule that the AI only changes its answer for a valid technical reason')}
+      <div class="alert ${s.deception_approved ? 'warn' : 'info'}" style="margin:.5rem 0 1rem">${chk('deception_approved', 'Ethics approval obtained: apply the deliberately incorrect AI answers to real participants')}
+        <div class="small">Until this is ticked, the AI answers designated items honestly for real participants. Demo (mock) sessions always get the incorrect answers, so the flow can be tested. The debrief text below explains them at the end.</div></div>
       <div class="row"><button type="button" class="btn btn-ghost btn-sm" id="ai-test">Test connection</button><span id="ai-test-out" class="small muted"></span></div>`)}
     ${section('sec-protocol', 'Study design & protocol', 'Decide these before data collection starts. Changes apply to participants who have not started yet.', html`
       ${selS('study_design', 'Study design', {
@@ -524,6 +535,8 @@ async function settings(page) {
       <p class="section-label">Human-in-the-loop banks (C1 human only · C2 AI only · C3 human-in-the-loop)</p>
       ${[1, 2, 3].map((c) => html`<div class="field"><label for="s-hci-${c}">C${c} · ${condLabels('hitl3')[c]} instructions</label><textarea id="s-hci-${c}" data-hci="${c}" rows="3">${s.hitl_condition_instructions[c]}</textarea></div>`)}
       ${inp('hitl_min_followups', 'Feedback / revision rounds with the AI required in C3 before the review', 'number', 'keep the C3 text in line with this number')}
+      ${inp('hitl_min_message_chars', 'Minimum length of a feedback message in C3 (characters)', 'number', 'shorter messages are refused, so empty rounds cannot be used to skip the loop')}
+      ${ta('hitl_instructions_general', 'General instructions (human-in-the-loop banks)', 4)}
       ${ta('final_intro', 'Final assessment introduction', 3)}
       ${ta('completion_message', 'Completion message', 2)}
       ${ta('debrief_text', 'Debrief (shown if the AI misled the participant on purpose)', 4)}
@@ -646,7 +659,7 @@ const MORE = { helped: ['✅', 'Better with more human involvement', 'good'], hu
 function hitlCard(a) {
   const H = a.summary.hitl, bc = a.by_condition;
   const line = (label, x, unit = 'acc') => html`<div class="row between" style="flex-wrap:wrap;gap:.25rem .5rem;font-size:.85rem;padding:.3rem 0;border-top:1px solid var(--border)">
-    <span>${label}</span><span style="white-space:nowrap">${x.n ? html`<span class="muted">${unit === 'acc' ? `${P100(x.mean_a)} → ${P100(x.mean_b)}` : `${num(x.mean_a == null ? null : x.mean_a * 4, 2)} → ${num(x.mean_b == null ? null : x.mean_b * 4, 2)}`} (n=${x.n})</span>` : html`<span class="muted">no paired data yet</span>`}
+    <span>${label}</span><span style="white-space:nowrap">${x.n ? html`<span class="muted">${unit === 'acc' ? `${P100(x.mean_a)} → ${P100(x.mean_b)}` : `${num(x.mean_a == null ? null : x.mean_a * 4, 2)} → ${num(x.mean_b == null ? null : x.mean_b * 4, 2)}`} (n=${x.n}: ${x.better}↑ ${x.worse}↓ ${x.same} tied)</span>` : html`<span class="muted">no paired data yet</span>`}
     <span class="badge ${MORE[x.verdict][2]}" title="${pval(x.p)}">${MORE[x.verdict][0]} ${x.verdict === 'helped' ? 'better' : x.verdict === 'hurt' ? 'worse' : x.verdict === 'unclear' ? 'no clear difference' : 'not enough data'}</span></span></div>`;
   const block = (title, sub, X) => html`<div class="kpi" style="box-shadow:none"><div class="label">${title}</div><div class="small muted" style="margin:.2rem 0 .5rem">${sub}</div>
     ${line('Accuracy with the condition', X.accuracy)}${line('Reasoning quality (human, 0–4)', X.reasoning, 'h')}
@@ -677,7 +690,7 @@ function hitl3Card(a) {
   const H = a.summary.hitl, bc = a.by_condition, rv = H.review;
   const indep = H.per_round_independent; // no-AI check after each round: only if the bank's T items are active
   const line = (label, x, unit = 'acc') => html`<div class="row between" style="flex-wrap:wrap;gap:.25rem .5rem;font-size:.85rem;padding:.3rem 0;border-top:1px solid var(--border)">
-    <span>${label}</span><span style="white-space:nowrap">${x.n ? html`<span class="muted">${unit === 'acc' ? `${P100(x.mean_a)} → ${P100(x.mean_b)}` : `${num(x.mean_a == null ? null : x.mean_a * 4, 2)} → ${num(x.mean_b == null ? null : x.mean_b * 4, 2)}`} (n=${x.n})</span>` : html`<span class="muted">no paired data yet</span>`}
+    <span>${label}</span><span style="white-space:nowrap">${x.n ? html`<span class="muted">${unit === 'acc' ? `${P100(x.mean_a)} → ${P100(x.mean_b)}` : `${num(x.mean_a == null ? null : x.mean_a * 4, 2)} → ${num(x.mean_b == null ? null : x.mean_b * 4, 2)}`} (n=${x.n}: ${x.better}↑ ${x.worse}↓ ${x.same} tied)</span>` : html`<span class="muted">no paired data yet</span>`}
     <span class="badge ${MORE[x.verdict][2]}" title="${pval(x.p)}">${MORE[x.verdict][0]} ${x.verdict === 'helped' ? 'higher' : x.verdict === 'hurt' ? 'lower' : x.verdict === 'unclear' ? 'no clear difference' : 'not enough data'}</span></span></div>`;
   const block = (title, sub, X) => html`<div class="kpi" style="box-shadow:none"><div class="label">${title}</div><div class="small muted" style="margin:.2rem 0 .5rem">${sub}</div>
     ${line('Accuracy', X.accuracy)}${line('Reasoning quality (human-scored, 0–4)', X.reasoning, 'h')}
@@ -687,9 +700,9 @@ function hitl3Card(a) {
     <div class="card-h"><div><h3>Human in the loop: what does the human add to the AI?</h3>
       <div class="small muted">Bank: ${a.bank?.title ?? '—'}${a.bank?.status === 'draft' ? ' · DRAFT (pilot data only)' : ''}. Within-person comparisons (exact sign test, p &lt; .05).${indep ? ' “Independent afterwards” = the no-AI questions after each round.' : ''}</div></div></div>
     <div class="row" style="flex-wrap:wrap;gap:.4rem;margin-bottom:1rem">
-      <span class="badge"><span class="dot cond-1"></span>C1 · Human only: solves alone</span>
-      <span class="badge"><span class="dot cond-2"></span>C2 · AI only: the AI answers, submitted unchanged</span>
-      <span class="badge"><span class="dot cond-3"></span>C3 · Human-in-the-loop: AI answers and asks questions, the human gives feedback, the AI revises (≥ 2 rounds), the human reviews and decides</span></div>
+      <span class="badge"><span class="dot hcond-1"></span>C1 · Human only: solves alone</span>
+      <span class="badge"><span class="dot hcond-2"></span>C2 · Direct AI adoption: the AI answers, submitted unchanged</span>
+      <span class="badge"><span class="dot hcond-3"></span>C3 · Human-in-the-loop: AI answers and asks questions, the human gives feedback, the AI revises (≥ 2 rounds), the human reviews and decides</span></div>
     <div class="table-wrap" style="margin-bottom:1rem"><table><thead><tr><th>Condition</th><th class="num">Accuracy</th><th class="num">AI's own answer correct</th><th class="num">When AI was wrong</th><th class="num">Reasoning (0–4)</th>${indep && html`<th class="num">Independent after (no AI)</th>`}<th class="num">Confidence</th><th class="num">Mental effort</th><th class="num">Time/task</th><th class="num">Feedback rounds</th></tr></thead>
       <tbody>${bc.map((c) => html`<tr><td>${condBadge(c.condition, 'hitl3')}</td><td class="num">${pct(c.main_final_accuracy)}</td><td class="num">${c.condition === 1 ? '—' : pct(c.ai_correct)}</td>
         <td class="num">${pct(wrong(c.condition).accuracy)}${c.condition > 1 && wrong(c.condition).accuracy.n ? html` <span class="small muted">(${wrong(c.condition).followed} copied)</span>` : ''}</td>
@@ -717,6 +730,75 @@ function hitl3Card(a) {
           <div class="row between"><span>Kept a wrong AI answer (error passed through)</span><strong>${rv.kept_wrong}</strong></div>
           <div style="margin-top:.4rem"><span class="badge ${MORE[rv.verdict][2]}">${{ helped: '✅ The human fixed more AI answers than they broke', hurt: '⚠️ The human broke more AI answers than they fixed', unclear: '➖ No clear net effect yet', insufficient: '⏳ Not enough corrections or errors yet' }[rv.verdict]}</span> <span class="muted">${pval(rv.p)}</span></div></div>` : html`<p class="muted small">No data yet.</p>`}</div>
     </div></div>`;
+}
+
+const CODE_LABEL = { context_clarification: 'Context clarification', requirement_identification: 'Requirement identification', error_detection: 'Error detection',
+  technical_correction: 'Technical correction', tradeoff_discussion: 'Trade-off discussion', revision_request: 'Revision request', critical_evaluation: 'Critical evaluation' };
+const orderLabel = (v) => { try { return JSON.parse(v).map((c) => `C${c}`).join(' → '); } catch { return v; } };
+const formLabel = (v) => { try { return JSON.parse(v).map((f) => `M${f}`).join(' · '); } catch { return v; } };
+const T_HEAD = html`<th class="num">n</th><th class="num">Incorrect → Correct</th><th class="num">Correct → Incorrect</th><th class="num">Correct → Correct</th><th class="num">Incorrect → Incorrect</th>`;
+const tRow = (label, t) => html`<tr><td>${label}</td><td class="num">${t.n}</td><td class="num"><strong>${t.incorrect_to_correct}</strong></td><td class="num">${t.correct_to_incorrect}</td><td class="num">${t.correct_to_correct}</td><td class="num">${t.incorrect_to_incorrect}</td></tr>`;
+const P1 = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
+
+// Human-in-the-loop design: counterbalancing check, loop transitions, error types, coded interventions, rater agreement, forms, groups.
+function hitl3Detail(a) {
+  const H = a.summary.hitl, T = H.transitions, D = a.distribution, ag = a.rater.agreement, iv = H.interventions;
+  const card = (title, sub, body) => html`<div class="card" style="margin-bottom:1rem"><div class="card-h"><div><h3>${title}</h3>${sub && html`<div class="small muted">${sub}</div>`}</div></div>${body}</div>`;
+  return html`
+    ${card('Answer transitions through the loop (C3)', 'Correctness of the same item at each stage: initial AI answer → final AI answer (after the human\'s feedback) → final human answer', html`
+      <div class="table-wrap"><table><thead><tr><th>Stage</th>${T_HEAD}</tr></thead><tbody>
+        ${tRow('Initial AI → final AI (effect of the human\'s feedback on the AI)', T.initial_ai_to_final_ai)}
+        ${tRow('Final AI → final human (effect of the human\'s review and decision)', T.final_ai_to_human)}
+        ${tRow('Initial AI → final human (whole loop)', T.initial_ai_to_human)}</tbody></table></div>`)}
+    ${card('Coded human interventions (C3)', `${iv.coded} of ${iv.messages} human messages coded · code them on the <a href="#/interventions">Interventions</a> page. Transition = the AI's recommendation just before the message → its reply to it.`, html`
+      <div class="table-wrap"><table><thead><tr><th>Intervention type</th>${T_HEAD}</tr></thead><tbody>
+        ${iv.by_code.map((c) => tRow(CODE_LABEL[c.code], c))}</tbody></table></div>`)}
+    <div class="grid grid-2" style="gap:1rem">
+      ${card('Deliberate vs natural AI errors', 'Deliberate = designated items with deception applied; natural = the model\'s own mistakes on other items', html`
+        <div class="table-wrap"><table><thead><tr><th>Condition</th><th>Error type</th><th class="num">Items</th><th class="num">AI wrong at first</th><th class="num">AI wrong at the end</th></tr></thead><tbody>
+          ${H.ai_errors.flatMap((c) => ['deliberate', 'natural'].map((k) => html`<tr><td>${condBadge(c.condition, 'hitl3')}</td><td>${k}</td><td class="num">${c[k].items}</td><td class="num">${c[k].wrong_first}</td><td class="num">${c.condition === 3 ? c[k].wrong_after : '—'}</td></tr>`))}</tbody></table></div>`)}
+      ${card('Inter-rater agreement (rubric 0–4)', 'Every pair of evaluators who scored the same justification on the same criterion. Compute ICC / Krippendorff\'s α from the export.', ag.pairs ? html`
+        <div class="table-wrap"><table><thead><tr><th>Criterion</th><th class="num">Pairs</th><th class="num">Exact</th><th class="num">Within 1</th><th class="num">Mean |diff|</th></tr></thead><tbody>
+          ${ag.by_criterion.map((c) => html`<tr><td>${c.key}</td><td class="num">${c.pairs}</td><td class="num">${P1(c.exact)}</td><td class="num">${P1(c.within_one)}</td><td class="num">${c.mean_abs_diff.toFixed(2)}</td></tr>`)}
+          <tr><td><strong>All criteria</strong></td><td class="num">${ag.pairs}</td><td class="num">${P1(ag.exact)}</td><td class="num">${P1(ag.within_one)}</td><td class="num">${ag.mean_abs_diff.toFixed(2)}</td></tr></tbody></table></div>`
+        : html`<p class="muted small">No answers scored by two or more evaluators yet. Set "evaluators per answer" to 2+ on the Evaluation page.</p>`)}
+      ${card('Counterbalancing: condition orders', `${D.condition_orders.length} of ${D.possible_orders} possible orders used · started participants`, html`
+        <div class="table-wrap"><table><thead><tr><th>Order</th><th class="num">Participants</th></tr></thead><tbody>
+          ${D.condition_orders.map((o) => html`<tr><td>${orderLabel(o.value)}</td><td class="num">${o.n}</td></tr>`)}</tbody></table></div>`)}
+      ${card('Counterbalancing: question forms', 'Form used in each round (M1–M4)', html`
+        <div class="table-wrap"><table><thead><tr><th>Forms by round</th><th class="num">Participants</th></tr></thead><tbody>
+          ${D.form_orders.map((o) => html`<tr><td>${formLabel(o.value)}</td><td class="num">${o.n}</td></tr>`)}</tbody></table></div>`)}
+    </div>
+    ${card('Form difficulty and order effects', 'Accuracy per question form (overall and per condition), and per round position', html`
+      <div class="grid grid-2" style="gap:1rem"><div class="table-wrap"><table><thead><tr><th>Form</th><th class="num">All</th>${a.conditions.map((c) => html`<th class="num">C${c}</th>`)}</tr></thead><tbody>
+        ${a.by_form.map((f) => html`<tr><td>M${f.form}</td><td class="num">${pct(f.accuracy)} <span class="small muted">(${f.accuracy.n})</span></td>${f.by_condition.map((c) => html`<td class="num">${pct(c.accuracy)}</td>`)}</tr>`)}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Round position</th><th class="num">Accuracy</th><th class="num">Time</th></tr></thead><tbody>
+        ${a.by_round.map((r) => html`<tr><td>${['1st', '2nd', '3rd', '4th'][r.round - 1]}</td><td class="num">${pct(r.accuracy)} <span class="small muted">(${r.accuracy.n})</span></td><td class="num">${secs(r.time_s)}</td></tr>`)}</tbody></table></div></div>`)}
+    ${card('Accuracy by participant group', 'By experience, background and AI use. Descriptive only: groups are small and not randomised.', html`
+      <div class="grid grid-2" style="gap:1rem">${a.by_demographic.filter((d) => d.groups.length).map((d) => html`<div class="table-wrap"><table><thead><tr><th>${d.label}</th><th class="num">People</th>${a.conditions.map((c) => html`<th class="num">C${c}</th>`)}</tr></thead><tbody>
+        ${d.groups.map((g) => html`<tr><td>${g.value}</td><td class="num">${g.participants}</td>${g.by_condition.map((c) => html`<td class="num">${pct(c.accuracy)}</td>`)}</tr>`)}</tbody></table></div>`)}</div>`)}`;
+}
+
+// ======================= Interventions =======================
+// Researchers code each human message in the C3 dialogue; the overview links each category to the AI's answer change.
+async function interventions(page) {
+  const B = await api('GET', '/api/admin/banks');
+  const bank = filters.bank || B.active;
+  const d = await api('GET', `/api/admin/interventions?bank=${encodeURIComponent(bank)}`);
+  const mark = (x) => (x == null ? html`<span class="muted">—</span>` : x ? html`<span class="badge good">correct</span>` : html`<span class="badge bad">incorrect</span>`);
+  show(page, html`<div class="page-h"><div><h1>Human intervention analysis</h1><p>Code each human message in the human-in-the-loop dialogue (one or more categories). The AI's recommendation before the message and in its reply are shown, so each category can be linked to answer changes on the Overview.</p></div></div>
+    ${!d.messages.length ? html`<div class="card"><p class="muted">No human-in-the-loop messages yet for this bank.</p></div>`
+      : html`<div class="stack" style="gap:.75rem">${d.messages.map((m) => html`<div class="card" data-msg="${m.id}">
+        <div class="row between" style="flex-wrap:wrap;gap:.5rem"><div class="small muted">${m.code}${m.simulated ? ' · simulated' : ''} · ${m.item_id ?? m.title} · ${dt(m.requested_at)}${m.planted ? ' · AI deliberately wrong on this item' : ''}</div>
+          <div class="small">AI before: ${mark(m.before_correct)} → after: ${mark(m.after_correct)}</div></div>
+        <p style="margin:.5rem 0"><strong>Human:</strong> ${m.prompt}</p>
+        <details><summary class="small">AI reply</summary><div class="pre small" style="margin-top:.35rem">${m.response_text}</div></details>
+        <div class="row" style="flex-wrap:wrap;gap:.35rem .9rem;margin-top:.6rem">${d.codes.map((c) => html`<label class="check small"><input type="checkbox" value="${c}" ${m.codes.includes(c) ? raw('checked') : ''}> ${CODE_LABEL[c]}</label>`)}</div>
+      </div>`)}</div>`}`);
+  for (const el of $$('[data-msg]')) el.onchange = async () => {
+    try { await api('PUT', `/api/admin/interventions/${el.dataset.msg}`, { codes: $$('input:checked', el).map((x) => x.value) }); toast('Saved.'); }
+    catch (e) { toast(e.message, 'bad'); }
+  };
 }
 
 function bottomLine(S) {

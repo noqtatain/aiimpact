@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Research platform: Generative AI usage patterns and independent problem-solving (controlled experiment).",
+  "description": "Research platform: Human-in-the-loop generative AI for Software Architecture problem-solving (controlled within-subject experiment).",
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "seed": "node --disable-warning=ExperimentalWarning server/seed.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "demo": "node --disable-warning=ExperimentalWarning server/demo.js"
   },
   "engines": {
     "node": ">=22.13"

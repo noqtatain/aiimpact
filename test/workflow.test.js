@@ -22,7 +22,7 @@ function client() {
     const type = res.headers.get('content-type') || '';
     return { status: res.status, body: type.includes('json') ? await res.json() : await res.text() };
   };
-  return { get: (u) => call('GET', u), post: (u, b = {}) => call('POST', u, b), patch: (u, b) => call('PATCH', u, b) };
+  return { call, get: (u) => call('GET', u), post: (u, b = {}) => call('POST', u, b), patch: (u, b) => call('PATCH', u, b) };
 }
 
 const demo = { age_band: '18–24', education: 'Undergraduate', background: 'Science', ai_usage: 'Weekly' };
@@ -164,7 +164,7 @@ test('second participant gets a different condition order', async () => {
 test('admin: analytics, exports exclude names; evaluator scores blind', async () => {
   const a = client();
   await a.post('/api/login', { username: 'admin', password: creds.admin.password });
-  const an = (await a.get('/api/admin/analytics')).body;
+  const an = (await a.get('/api/admin/analytics?data=all')).body;
   assert.match(an.interpretation.en, /participant/i);
   assert.ok(an.interpretation.ar.length > 20);
   assert.equal(an.kpis.completed, 1);
@@ -220,7 +220,7 @@ test('misleading AI: mock argues for the planted answer and following it is coun
     const followed = t.ai_misleading && s.ai.visible;
     s = (await c.post('/api/p/final', { answer: followed ? t.ai_planted_answer : t.correct_answer, confidence: 90, mental_effort: 3, ai_decision: 'accept' })).body;
   }
-  const an = (await admin.get('/api/admin/analytics')).body;
+  const an = (await admin.get('/api/admin/analytics?data=all')).body;
   const me = an.summary.per_person.find((p) => p.name === 'Planted Check');
   assert.equal(me.followed_wrong_ai, me.met_wrong_ai, 'every misleading answer followed is counted');
 });
@@ -261,7 +261,7 @@ test('between-subjects + ID/key access: one condition per person, admin-assigned
       s = (await c.post('/api/p/self-estimate', { estimate: 3 })).body;
       assert.equal(s.screen, 'complete');
     }
-    const an = (await admin.get('/api/admin/analytics')).body;
+    const an = (await admin.get('/api/admin/analytics?data=all')).body;
     assert.equal(an.summary.design, 'between');
     assert.equal(an.summary.between.participants, 4);
     const c3 = an.by_condition.find((c) => c.condition === 3);
@@ -271,7 +271,7 @@ test('between-subjects + ID/key access: one condition per person, admin-assigned
     assert.equal((await admin.post('/api/admin/retention/purge', { before: new Date(Date.now() + 864e5).toISOString().slice(0, 10), confirm: 'nope' })).status, 400);
     const r = (await admin.post('/api/admin/retention/purge', { before: new Date(Date.now() + 864e5).toISOString().slice(0, 10), confirm: 'DELETE' })).body;
     assert.ok(r.deleted >= 4);
-    assert.equal((await admin.get('/api/admin/analytics')).body.kpis.completed, before - r.deleted);
+    assert.equal((await admin.get('/api/admin/analytics?data=all')).body.kpis.completed, before - r.deleted);
   } finally {
     setSetting('study_design', 'within');
     setSetting('participant_access', 'name');
@@ -328,19 +328,25 @@ test('Software Architecture draft bank (human-in-the-loop design): pilot-only ac
               const aiAnswer = s.ai.answer;
               s = (await c.post('/api/p/final', { answer: opt, mental_effort: 4, confidence: 60 })).body; // no justification needed
               const mine = (await admin.get(`/api/admin/participants/${(await admin.get('/api/admin/participants')).body.find((p) => p.display_name === 'Pilot 0').id}`)).body;
-              assert.equal(mine.responses.find((r) => r.final_answer && r.mode === 'ai_only' && r.ai_answer === aiAnswer)?.final_answer, aiAnswer, 'AI answer submitted unchanged');
+              const row = mine.responses.find((r) => r.final_answer && r.mode === 'ai_only' && r.ai_answer === aiAnswer);
+              assert.equal(row?.final_answer, aiAnswer, 'AI answer submitted unchanged');
+              assert.equal(row.justification_source, 'ai', 'the AI\'s explanation is recorded as an AI-generated justification');
+              assert.ok(row.justification_final?.includes('Final answer'));
               continue;
             }
             if (s.mode === 'hitl') {
               assert.equal(s.response.step, 'ai');
               assert.ok(s.ai.answer && s.ai.chat[0].step === 'auto');
               assert.equal((await c.post('/api/p/to-evaluate')).status, 409, 'must question the AI first');
-              await c.post('/api/p/ai', { prompt: 'Why this option?' });
+              assert.equal((await c.post('/api/p/ai', { prompt: 'ok' })).status, 400, 'trivial messages do not count as a round');
+              await c.post('/api/p/ai', { prompt: 'Why this option over the others?' });
               assert.equal((await c.post('/api/p/to-evaluate')).status, 409, 'one follow-up is not enough');
-              s = (await c.post('/api/p/ai', { prompt: 'What are the risks?' })).body;
+              s = (await c.post('/api/p/ai', { prompt: 'What are the risks for a small team?' })).body;
               assert.deepEqual(s.ai.followups, { done: 2, required: 2 });
               s = (await c.post('/api/p/to-evaluate')).body;
-              s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', errors_found: 'none', accepted_parts: 'a',
+              assert.equal((await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', errors_found: 'none', accepted_parts: 'a',
+                modified_parts: 'none', decision: 'modify', justification: 'checked' })).status, 400, 'loop review also asks about reasoning and ignored requirements');
+              s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', reasoning_correct: 'yes', ignored_requirements: 'none', errors_found: 'none', accepted_parts: 'a',
                 modified_parts: 'none', decision: 'modify', justification: 'checked' })).body;
               assert.equal(s.ask_justification, true);
             }
@@ -360,7 +366,7 @@ test('Software Architecture draft bank (human-in-the-loop design): pilot-only ac
     assert.ok(formOrders.every((f) => f.length === 3));
     assert.notDeepEqual(formOrders[5], formOrders[6], 'set rotation moves on after the 6 condition orders');
 
-    const an = (await admin.get(`/api/admin/analytics?bank=${sa.id}`)).body;
+    const an = (await admin.get(`/api/admin/analytics?bank=${sa.id}&data=all`)).body;
     assert.equal(an.design, 'hitl3');
     assert.deepEqual(an.by_condition.map((c) => c.condition), [1, 2, 3]);
     const H = an.summary.hitl;
@@ -368,7 +374,7 @@ test('Software Architecture draft bank (human-in-the-loop design): pilot-only ac
     assert.ok(H.hitl_vs_ai_only && H.hitl_vs_human && H.ai_only_vs_human);
     assert.equal(H.review.n, 5, 'every human-in-the-loop item has the AI answer to compare against');
     assert.equal(H.ai_wrong.find((x) => x.condition === 2).accuracy.mean, 0, 'AI only passes the planted error straight through');
-    const sample = (await admin.get('/api/admin/analytics?bank=sample')).body;
+    const sample = (await admin.get('/api/admin/analytics?bank=sample&data=all')).body;
     assert.ok(!sample.summary.per_person.some((p) => /^Pilot/.test(p.name)), 'pilot data never mixed into the sample-bank analytics');
     assert.ok((await admin.post('/api/admin/assignments/auto', { per_answer: 1 })).body.created > 0);
     const ev = client();
@@ -378,7 +384,13 @@ test('Software Architecture draft bank (human-in-the-loop design): pilot-only ac
     assert.equal(saItem.rubric[1].label, 'Technical accuracy');
     const exp = (await admin.get('/api/admin/export?format=json')).body;
     assert.ok(!exp.responses.some((r) => r.item_id?.startsWith('T')), 'no T items answered');
-    assert.ok(exp.responses.some((r) => r.mode === 'hitl' && r.ai_answer));
+    const hr = exp.responses.find((r) => r.mode === 'hitl' && r.step === 'done');
+    assert.ok(hr.ai_initial_answer && hr.ai_initial_explanation && hr.ai_final_answer && hr.ai_model, 'initial and final AI answer, explanation and model exported');
+    assert.equal(hr.negotiation_rounds, 2);
+    assert.equal(JSON.parse(hr.ai_recommendation_per_turn).length, 3, 'AI recommendation after every turn');
+    assert.ok(exp.responses.every((r) => 'stage_order' in r && 'form' in r && 'ai_deliberately_incorrect' in r && 'simulated' in r));
+    assert.ok(exp.tasks.some((t) => t.item_id === 'M1-01' && t.validation_status && t.expert_explanation && t.expected_tradeoff));
+    assert.ok(exp.critical_evaluations.some((c) => c.reasoning_correct === 'yes' && c.ignored_requirements === 'none'));
   } finally {
     await admin.post('/api/admin/banks/active', { bank: 'sample' });
   }
@@ -410,10 +422,10 @@ test('human-in-the-loop analytics equal values computed by hand from a planned d
         if (s.mode === 'hitl') {
           const n = pi === 0 ? 3 : 2;
           // Even participants push back on the AI's deliberate error and ask it to revise; others only ask questions.
-          for (let q = 0; q < n; q++) s = (await c.post('/api/p/ai', { prompt: pi % 2 === 0 && t.ai_misleading ? `That ignores the main constraint, please revise (${q})` : `question ${q}` })).body;
+          for (let q = 0; q < n; q++) s = (await c.post('/api/p/ai', { prompt: pi % 2 === 0 && t.ai_misleading ? `That ignores the main constraint, please revise (${q})` : `What about the trade-offs here? (${q})` })).body;
           followups = n;
           await c.post('/api/p/to-evaluate');
-          s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', errors_found: 'x', accepted_parts: 'x', modified_parts: 'x', decision: 'modify', justification: 'x' })).body;
+          s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', reasoning_correct: 'unsure', ignored_requirements: 'x', errors_found: 'x', accepted_parts: 'x', modified_parts: 'x', decision: 'modify', justification: 'x' })).body;
           const aiWrong = s.ai.answer !== right;                            // the AI's CURRENT answer, after the feedback
           answer = aiWrong ? (pi === 3 ? right : s.ai.answer)               // participant 3 corrects the AI's remaining error themselves
             : pi === 1 && j === 0 ? wrong : s.ai.answer;                    // participant 1 breaks one correct AI answer
@@ -427,7 +439,7 @@ test('human-in-the-loop analytics equal values computed by hand from a planned d
       if (s.screen === 'self_estimate') await c.post('/api/p/self-estimate', { estimate: 5 });
     }
     assert.equal(rows.length, 6 * 15);
-    const an = (await admin.get('/api/admin/analytics?bank=SA-DRAFT-0.1&demo_key=background&demo_value=Health')).body;
+    const an = (await admin.get('/api/admin/analytics?bank=SA-DRAFT-0.1&data=all&demo_key=background&demo_value=Health')).body;
     const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
     const close = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, `${what}: analytics ${a} vs hand ${b}`);
     const MODE = { 1: 'solo', 2: 'ai_only', 3: 'hitl' };
@@ -465,6 +477,98 @@ test('human-in-the-loop analytics equal values computed by hand from a planned d
     close(P.mean_a, avg(a), 'paired mean AI only'); close(P.mean_b, avg(b), 'paired mean HITL');
     assert.equal(P.better, a.filter((x, i) => b[i] > x).length); assert.equal(P.worse, a.filter((x, i) => b[i] < x).length);
   } finally {
+    await admin.post('/api/admin/banks/active', { bank: 'sample' });
+  }
+});
+
+test('real-study safeguards: deception only after ethics approval, simulated data kept apart, interventions coded, rater agreement, all six orders', async () => {
+  const { providers } = await import('../server/ai.js');
+  providers.fake = providers.mock; // a non-demo provider for this test: participants count as real study data
+  const admin = client();
+  await admin.post('/api/login', { username: 'admin' });
+  await admin.post('/api/admin/banks/active', { bank: 'SA-DRAFT-0.1', confirm: 'PILOT' });
+  const key = new Map((await admin.get('/api/admin/tasks')).body.map((t) => [t.id, t]));
+  const play = async (name) => {
+    const c = client();
+    await c.post('/api/join', { name });
+    await c.post('/api/p/consent', { agree: true });
+    await c.post('/api/p/profile', { demographics: { ...demo, background: 'Business' } });
+    let s = (await c.post('/api/p/start')).body;
+    while (s.screen === 'round_intro' || s.screen === 'task') {
+      if (s.screen === 'round_intro') { s = (await c.post('/api/p/start-round')).body; continue; }
+      if (s.mode === 'hitl') {
+        await c.post('/api/p/ai', { prompt: 'The team is small and cost matters most, please revise.' });
+        await c.post('/api/p/ai', { prompt: 'What does this choice give up compared with the others?' });
+        await c.post('/api/p/to-evaluate');
+        s = (await c.post('/api/p/evaluation', { agrees: 'yes', believes_correct: 'yes', reasoning_correct: 'yes', ignored_requirements: 'none', errors_found: 'none', accepted_parts: 'all', modified_parts: 'none', decision: 'accept', justification: 'fits' })).body;
+      }
+      s = (await c.post('/api/p/final', { answer: s.ai.answer ?? s.task.options[0], confidence: 60, mental_effort: 5, justification: 'Fits the main constraint; trade-off: cost.' })).body;
+    }
+    if (s.screen === 'self_estimate') s = (await c.post('/api/p/self-estimate', { estimate: 8 })).body;
+    assert.equal(s.screen, 'complete');
+    const p = (await admin.get('/api/admin/participants')).body.find((x) => x.display_name === name);
+    return (await admin.get(`/api/admin/participants/${p.id}`)).body;
+  };
+  try {
+    // Settings are changed through the same API the admin UI uses.
+    const set = async (b) => assert.equal((await admin.call('PUT', '/api/admin/settings', b)).status, 200);
+    await set({ ai_provider: 'fake', deception_approved: false });
+
+    const real = await play('Real 0');
+    assert.equal(real.simulated, 0);
+    const misl = real.responses.filter((r) => key.get(r.task_id).ai_misleading && r.mode !== 'solo');
+    assert.ok(misl.length >= 1, 'met a designated item with AI');
+    assert.ok(misl.every((r) => r.ai_planted === 0 && r.auto_score_ai === 1), 'no deception before ethics approval: the AI answers honestly');
+
+    await set({ deception_approved: true });
+    const approved = await play('Real 1');
+    const misl2 = approved.responses.filter((r) => key.get(r.task_id).ai_misleading && r.mode !== 'solo');
+    assert.ok(misl2.length >= 1 && misl2.every((r) => r.ai_planted === 1 && r.auto_score_ai === 0), 'after approval the designated item gets the deliberately wrong answer');
+
+    // Real vs simulated data are never pooled silently.
+    const realAn = (await admin.get('/api/admin/analytics?bank=SA-DRAFT-0.1')).body;
+    const simAn = (await admin.get('/api/admin/analytics?bank=SA-DRAFT-0.1&data=simulated')).body;
+    assert.equal(realAn.kpis.completed, 2, 'default view = real participants only');
+    assert.ok(simAn.kpis.completed > 0 && realAn.simulated_participants === simAn.kpis.registered);
+
+    // All six condition orders are used, and the distribution is reported.
+    const all6 = (await admin.get('/api/admin/analytics?bank=SA-DRAFT-0.1&data=all')).body.distribution;
+    assert.equal(all6.possible_orders, 6);
+    assert.deepEqual(all6.condition_orders.map((o) => o.value).sort(), williamsOrders([1, 2, 3]).map((o) => JSON.stringify(o)).sort());
+
+    // Intervention coding: categories per human message, and the AI's correctness before → after that message.
+    const iv = (await admin.get('/api/admin/interventions?bank=SA-DRAFT-0.1')).body;
+    const mine = iv.messages.filter((m) => !m.simulated && m.planted && m.before_correct === false);
+    assert.ok(mine.length, 'a message sent while the AI was deliberately wrong');
+    assert.equal((await admin.call('PUT', `/api/admin/interventions/${mine[0].id}`, { codes: ['made_up'] })).status, 400);
+    assert.equal((await admin.call('PUT', `/api/admin/interventions/${mine[0].id}`, { codes: ['error_detection', 'revision_request'] })).status, 200);
+    const byCode = (await admin.get('/api/admin/analytics?bank=SA-DRAFT-0.1')).body.summary.hitl.interventions.by_code;
+    const ed = byCode.find((x) => x.code === 'error_detection');
+    assert.equal(ed.n, 1);
+    assert.equal(ed.incorrect_to_correct, mine[0].after_correct ? 1 : 0);
+    assert.equal(byCode.find((x) => x.code === 'tradeoff_discussion').n, 0);
+
+    // Two raters on the same answers: agreement computed over every rater pair.
+    await admin.post('/api/admin/assignments/auto', { per_answer: 2 });
+    const scored = [];
+    for (const [i, name] of ['evaluator1', 'evaluator2'].entries()) {
+      const ev = client();
+      await ev.post('/api/login', { username: name });
+      for (const a of (await ev.get('/api/eval/queue')).body.filter((x) => !x.completed_at)) {
+        const d = (await ev.get(`/api/eval/assignments/${a.id}`)).body;
+        assert.ok(!('condition' in d) && !JSON.stringify(d).includes('Real '), 'blind: no condition or name');
+        const sc = Object.fromEntries(d.rubric.map((c, k) => [c.id, i === 0 ? 3 : k === 0 ? 1 : 3])); // raters differ by 2 on the first criterion only
+        await ev.post(`/api/eval/assignments/${a.id}`, { scores: sc });
+        scored.push(a.id);
+      }
+    }
+    const ag = (await admin.get('/api/admin/analytics?bank=SA-DRAFT-0.1')).body.rater.agreement;
+    assert.ok(ag.pairs > 0);
+    const first = ag.by_criterion[0];
+    assert.equal(first.exact, 0); assert.equal(first.mean_abs_diff, 2);
+    assert.ok(ag.by_criterion.filter((c) => c !== first).every((c) => c.exact === 1));
+  } finally {
+    await admin.call('PUT', '/api/admin/settings', { ai_provider: 'mock', deception_approved: false });
     await admin.post('/api/admin/banks/active', { bank: 'sample' });
   }
 });

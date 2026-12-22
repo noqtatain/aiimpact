@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { one, all, run, now, tx, audit, allSettings, setSetting, getSetting, DEFAULT_SETTINGS } from './db.js';
+import { one, all, run, now, tx, audit, allSettings, setSetting, getSetting, DEFAULT_SETTINGS, INTERVENTION_CODES } from './db.js';
 import { hashSecret, verifySecret, randomCode, createSession, destroySession, sessionCookie, loadUser, requireRole,
   loginThrottled, noteLoginFailure, clearLoginFailures } from './auth.js';
 import * as X from './experiment.js';
@@ -41,7 +41,9 @@ app.use('/api', (req, _res, next) => {
 // the browser keeps a 30-day session so the same person can resume. Staff sign in separately.
 const PARTICIPANT_HOURS = 24 * 30;
 // What the entry page needs to know before anyone signs in.
-app.get('/api/public-config', (_req, res) => res.json({ participant_access: getSetting('participant_access'), study_title: getSetting('study_title') }));
+// Public landing page: the study's title and introduction (step 1 of the participant journey).
+app.get('/api/public-config', (_req, res) => res.json({ participant_access: getSetting('participant_access'), study_title: getSetting('study_title'),
+  study_intro: getSetting('study_info'), demo: getSetting('ai_provider') === 'mock' }));
 
 app.post('/api/join', (req, res) => {
   if (getSetting('participant_access') !== 'name') throw new Rule('Please sign in with the participant ID and access key you were given.', 403);
@@ -446,6 +448,7 @@ A.put('/settings', (req, res) => {
     if (k === 'ai_effort' && !['low', 'medium', 'high', 'xhigh', 'max'].includes(v)) throw new Rule('Invalid effort level.', 400);
     if (k === 'ai_style' && !['answer', 'tutor'].includes(v)) throw new Rule('Invalid assistant style.', 400);
     if (k === 'hitl_min_followups' && !(Number.isInteger(v) && v >= 1 && v <= 10)) throw new Rule('Follow-up questions must be a whole number from 1 to 10.', 400);
+    if (k === 'hitl_min_message_chars' && !(Number.isInteger(v) && v >= 1 && v <= 500)) throw new Rule('Minimum message length must be 1–500 characters.', 400);
     if (k === 'study_design' && !['within', 'between'].includes(v)) throw new Rule('Invalid study design.', 400);
     if (k === 'participant_access' && !['name', 'code'].includes(v)) throw new Rule('Invalid participant access mode.', 400);
     if (k === 'demographic_fields' && !(Array.isArray(v) && v.every((f) => /^[a-z][a-z0-9_]*$/.test(f.key) && f.label && Array.isArray(f.options) && f.options.length)))
@@ -483,6 +486,32 @@ A.get('/export', async (req, res) => {
     res.attachment(`study_data_${stamp}.json`).json({ exported_at: new Date().toISOString(), ...sets });
   }
 });
+// Human intervention analysis: researchers code each human message in the human-in-the-loop dialogue.
+A.get('/interventions', (req, res) => {
+  const bank = req.query.bank || getSetting('active_bank');
+  res.json({ codes: INTERVENTION_CODES, messages: all(`
+    SELECT i.id, i.response_id, i.prompt, i.response_text, i.choice, i.requested_at, p.code, t.external_id AS item_id, t.title, t.correct_answer,
+      COALESCE(r.ai_planted, 0) AS planted, p.simulated,
+      (SELECT j.choice FROM ai_interactions j WHERE j.response_id = i.response_id AND j.id < i.id AND j.choice IS NOT NULL ORDER BY j.id DESC LIMIT 1) AS choice_before,
+      (SELECT json_group_array(code) FROM intervention_codes c WHERE c.interaction_id = i.id) AS codes
+    FROM ai_interactions i JOIN responses r ON r.id = i.response_id JOIN participants p ON p.id = r.participant_id JOIN tasks t ON t.id = r.task_id
+    WHERE r.mode = 'hitl' AND i.step != 'auto' AND i.error IS NULL AND t.bank = ? ORDER BY i.response_id, i.id LIMIT 2000`, bank)
+    .map(({ codes, correct_answer, ...m }) => ({ ...m, codes: JSON.parse(codes),
+      before_correct: m.choice_before == null ? null : m.choice_before === correct_answer,
+      after_correct: (m.choice ?? m.choice_before) == null ? null : (m.choice ?? m.choice_before) === correct_answer })) });
+});
+A.put('/interventions/:id', (req, res) => {
+  const id = Number(req.params.id), codes = req.body?.codes;
+  if (!one(`SELECT 1 FROM ai_interactions i JOIN responses r ON r.id = i.response_id WHERE i.id = ? AND r.mode = 'hitl' AND i.step != 'auto'`, id))
+    throw new Rule('Message not found.', 404);
+  if (!Array.isArray(codes) || codes.some((c) => !INTERVENTION_CODES.includes(c))) throw new Rule('Unknown intervention category.', 400);
+  tx(() => {
+    run('DELETE FROM intervention_codes WHERE interaction_id = ?', id);
+    for (const c of new Set(codes)) run('INSERT INTO intervention_codes (interaction_id, code, coded_by) VALUES (?, ?, ?)', id, c, req.user.id);
+  });
+  res.json({ ok: true });
+});
+
 A.get('/audit', (_req, res) => res.json(all(`SELECT l.id, l.action, l.details, l.at, u.username FROM audit_log l
                                              LEFT JOIN users u ON u.id = l.user_id ORDER BY l.id DESC LIMIT 500`)));
 app.use('/api/admin', A);

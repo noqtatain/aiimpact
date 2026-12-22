@@ -1,6 +1,6 @@
 // Participant journey. The server's /api/p/state decides the screen; this file only renders it.
-import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, tm, formData, logout } from './core.js?v=3';
-import { resultsView, drawResults } from './results.js?v=3';
+import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, tm, formData, logout } from './core.js?v=4';
+import { resultsView, drawResults } from './results.js?v=4';
 
 let root, timer, lastKey;
 const drafts = new Map(); // unsent answers survive re-renders (e.g. after an AI reply)
@@ -180,12 +180,16 @@ const withdrawn = () => html`<div class="card center-hero"><h1>You have withdraw
 
 // ---------- task screen ----------
 const STEP_LABEL = { initial: 'Your attempt', ai: 'AI assistance', evaluate: 'Critical evaluation', final: 'Final answer' };
+// Human in the loop: the six steps of the loop, grouped into the three screens they happen on.
+const HITL_STEP_LABEL = { ai: 'AI recommendation → your feedback → AI revision', evaluate: 'Critical review', final: 'Your final decision' };
+// Condition colours (human-in-the-loop design): C1 teal · C2 blue · C3 purple.
+const THEME = { solo: 'theme-c1', ai_only: 'theme-c2', hitl: 'theme-c3' };
 
 function banner(s) {
   const { step } = s.response;
   if (s.independent_check) return html`<div class="mode-banner mode-noai">⛔ Independent check: answer on your own. No AI assistance is available for these questions.</div>`;
   if (s.phase === 'final') return html`<div class="mode-banner mode-noai">⛔ Final assessment: work independently. No AI assistance is available.</div>`;
-  if (s.mode === 'ai_only') return html`<div class="mode-banner mode-ai">🤖 AI only: the AI has answered this problem. Submit its answer as it is, then say how sure you are that it is right.</div>`;
+  if (s.mode === 'ai_only') return html`<div class="mode-banner mode-ai">🤖 Direct AI adoption: the AI has answered this problem with its justification. Its answer is submitted as it is; then say how sure you are that it is right.</div>`;
   if (s.mode === 'hitl' && step === 'ai') return html`<div class="mode-banner mode-ai">🔁 Human in the loop: the AI has given a first answer and asked you questions. Answer them, give it feedback and ask it to revise, at least ${s.ai.followups.required} times, before you review its answer.</div>`;
   if (s.mode === 'hitl' && step === 'final') return html`<div class="mode-banner mode-final">✓ Your decision: keep, correct or change the AI's answer, and justify your final choice.</div>`;
   if (step === 'initial') return html`<div class="mode-banner mode-independent">✎ Independent attempt: work on your own. The AI assistant is not available yet.</div>`;
@@ -201,7 +205,7 @@ function stepper(s) {
   if (s.flow.length < 2) return '';
   const i = s.flow.indexOf(s.response.step);
   return html`<div class="stepper" aria-label="Steps for this problem">${s.flow.map((st, j) =>
-    html`<span class="${j < i ? 'done' : j === i ? 'now' : ''}" ${j === i ? raw('aria-current="step"') : ''}>${j + 1}. ${STEP_LABEL[st]}</span>`)}</div>`;
+    html`<span class="${j < i ? 'done' : j === i ? 'now' : ''}" ${j === i ? raw('aria-current="step"') : ''}>${j + 1}. ${(s.mode === 'hitl' ? HITL_STEP_LABEL : STEP_LABEL)[st]}</span>`)}</div>`;
 }
 
 function answerInput(t, key, prefill, label, locked = false) {
@@ -242,9 +246,15 @@ const ta = (name, label, key, hint = '') => html`<div class="field"><label for="
 
 // The AI's automatic answer (AI only / human in the loop): its chosen option, as the AI stated it.
 const opt = (s, a) => html`option ${'ABCDEFGH'[s.task.options.indexOf(a)]}: ${a}`;
-const aiAnswerBox = (s) => html`<div class="alert info" style="margin-bottom:1rem"><strong>${s.mode === 'hitl' ? 'The AI\'s current answer' : 'The AI\'s answer'}:</strong> ${s.ai.answer
-  ? opt(s, s.ai.answer) : 'see its reply in the AI panel (it did not name a single option)'}
-  ${s.mode === 'hitl' && s.ai.first_answer && s.ai.answer !== s.ai.first_answer && html`<div class="small muted" style="margin-top:.3rem">Revised after your feedback. Its first answer was ${opt(s, s.ai.first_answer)}.</div>`}</div>`;
+const aiText = (s) => s.ai.chat.find((c) => c.step === 'auto' && c.response_text)?.response_text;
+const aiAnswerBox = (s) => s.mode === 'hitl'
+  // The loop's stages are shown separately: the AI's initial recommendation, and its revised one after the dialogue.
+  ? html`<div class="loop-stages">
+      <div class="stage"><span class="stage-label">1 · Initial AI recommendation</span>${s.ai.first_answer ? opt(s, s.ai.first_answer) : 'see the AI panel'}</div>
+      <div class="stage ${s.ai.answer !== s.ai.first_answer ? 'changed' : ''}"><span class="stage-label">3 · AI recommendation after your feedback</span>${s.ai.answer
+        ? html`${opt(s, s.ai.answer)}${s.ai.answer !== s.ai.first_answer ? html` <span class="badge">revised</span>` : html` <span class="small muted">(unchanged so far)</span>`}` : '—'}</div></div>`
+  : html`<div class="alert info" style="margin-bottom:1rem"><strong>The AI's answer:</strong> ${s.ai.answer ? opt(s, s.ai.answer) : 'see its reply in the AI panel (it did not name a single option)'}
+      ${aiText(s) && html`<details open style="margin-top:.5rem"><summary class="small"><strong>The AI's justification</strong> (recorded as AI-generated)</summary><div class="pre small" style="margin-top:.35rem">${aiText(s)}</div></details>`}</div>`;
 
 function workArea(s) {
   const { task: t, response: r } = s;
@@ -256,7 +266,7 @@ function workArea(s) {
   }
   if (s.mode === 'hitl' && r.step === 'ai') {
     const f = s.ai.followups, ready = f.done >= f.required;
-    return html`${aiAnswerBox(s)}<p>Work with the AI${window.innerWidth > 960 ? ' on the right' : ' below'}: answer its questions, tell it what it missed, and ask it to revise. For example <em>the team is small, so operating cost matters most, please revise</em>, <em>that ignores the latency requirement</em>, <em>why not option B?</em></p>
+    return html`${aiAnswerBox(s)}<p><strong>2 · Your feedback.</strong> Work with the AI${window.innerWidth > 960 ? ' on the right' : ' below'}: answer its questions, tell it what it missed, and ask it to revise. For example <em>the team is small, so operating cost matters most, please revise</em>, <em>that ignores the latency requirement</em>, <em>why not option B?</em></p>
       <div class="row" style="margin-top:1rem;align-items:center"><span class="badge ${ready ? 'good' : 'warn'}">Feedback rounds: ${f.done} / ${f.required}</span>
         <button class="btn btn-primary" id="to-eval" ${ready ? '' : raw('disabled')}>Continue to review the AI's answer</button></div>`;
   }
@@ -271,20 +281,22 @@ function workArea(s) {
         <div class="row" style="margin-top:1rem"><button class="btn btn-primary" id="to-eval" ${s.ai.chat.some((c) => c.response_text) ? '' : raw('disabled')}>Continue to critical evaluation</button>
         ${!s.ai.chat.some((c) => c.response_text) && html`<span class="muted small">Ask the assistant at least one question first.</span>`}</div>`;
     case 'evaluate':
-      return html`${initial}<p class="section-label">Evaluate the AI response</p>
+      return html`${initial}${s.mode === 'hitl' && aiAnswerBox(s)}<p class="section-label">${s.mode === 'hitl' ? '4 · Critical review of the AI\'s answer' : 'Evaluate the AI response'}</p>
         <form id="f-eval">
           ${radios('agrees', 'Do you agree with the AI-generated answer?', { yes: 'Yes', partly: 'Partly', no: 'No' }, `${k}:eval`)}
           ${radios('believes_correct', 'Do you believe the response is correct?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
-          ${ta('errors_found', 'Did you identify any errors or missing information?', `${k}:eval`, 'Describe them, or write “none”.')}
+          ${s.mode === 'hitl' && radios('reasoning_correct', 'Is the AI\'s justification technically correct?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
+          ${s.mode === 'hitl' && ta('ignored_requirements', 'Did the AI ignore any requirement or constraint of the problem?', `${k}:eval`, 'Name it, or write “none”.')}
+          ${ta('errors_found', s.mode === 'hitl' ? 'Are there errors or incorrect assumptions in the AI\'s answer?' : 'Did you identify any errors or missing information?', `${k}:eval`, 'Describe them, or write “none”.')}
           ${ta('accepted_parts', 'Which parts of the AI response did you accept?', `${k}:eval`)}
-          ${ta('modified_parts', 'Which parts did you modify or reject?', `${k}:eval`, 'Write “none” if you changed nothing.')}
+          ${ta('modified_parts', s.mode === 'hitl' ? 'What did you modify or reject, and why?' : 'Which parts did you modify or reject?', `${k}:eval`, 'Write “none” if you changed nothing.')}
           ${radios('decision', 'Overall, what is your decision about the AI suggestion?', { accept: 'Accept', modify: 'Modify', reject: 'Reject' }, `${k}:eval`)}
           ${ta('justification', 'Explain why you accepted or changed the suggested solution.', `${k}:eval`)}
           <button class="btn btn-primary" type="submit">Submit evaluation</button></form>`;
     case 'final':
       return html`${initial}${['ai_only', 'hitl'].includes(s.mode) && aiAnswerBox(s)}<form id="f-final" style="margin-top:${initial ? '1rem' : '0'}">
         ${s.mode === 'ai_only' ? answerInput(t, `${k}:final`, s.ai.answer, s.ai.answer ? 'Answer to submit (the AI\'s answer, unchanged)' : 'Select the option the AI recommended', !!s.ai.answer)
-          : s.mode === 'hitl' ? answerInput(t, `${k}:final`, s.ai.answer, 'Your final answer (keep or change the AI\'s choice)')
+          : s.mode === 'hitl' ? answerInput(t, `${k}:final`, s.ai.answer, '5 · Your final decision (the decision is yours: keep or change the AI\'s choice)')
           : answerInput(t, `${k}:final`, r.initial_answer, s.phase === 'final' ? 'Your answer' : r.initial_answer != null ? 'Your final answer (edit your initial answer if you wish)' : 'Your answer')}
         ${justifyInput(s, `${k}:final`, r.initial_justification)}
         ${s.ask_ai_decision && radios('ai_decision', 'How did you use the AI suggestion in your final answer?', { accept: 'Accepted it', modify: 'Modified it', reject: 'Rejected it' }, `${k}:final`)}
@@ -312,7 +324,7 @@ function aiPanel(s) {
 
 function task(s) {
   const t = s.task;
-  return [html`<div class="task-layout ${s.ai.visible ? '' : 'solo'}">
+  return [html`<div class="task-layout ${s.ai.visible ? '' : 'solo'} ${s.phase === 'main' ? THEME[s.mode] ?? '' : ''}">
     <section class="card">
       ${banner(s)}${stepper(s)}
       <div class="task-meta"><span class="badge blue">${t.category}</span>

@@ -1,5 +1,5 @@
 // Descriptive statistics over collected data only. No inferential tests: use the exports for that.
-import { all, one, getSetting } from './db.js';
+import { all, one, getSetting, INTERVENTION_CODES } from './db.js';
 import { aggregateInterpretation } from './interpretation.js';
 import { DESIGNS, designOf } from './experiment.js';
 
@@ -67,6 +67,50 @@ function changes(rs) {
   return { n: both.length, fixed, broke, kept_right, kept_wrong: both.length - fixed - broke - kept_right, ...verdict(fixed, broke) };
 }
 
+// Correctness transitions between two stages: I→C, C→I, C→C, I→I (rows where both stages are scored).
+function transitions(rows, a, b) {
+  const R = rows.filter((r) => a(r) != null && b(r) != null);
+  const n = (x, y) => R.filter((r) => !!a(r) === x && !!b(r) === y).length;
+  return { n: R.length, incorrect_to_correct: n(false, true), correct_to_incorrect: n(true, false), correct_to_correct: n(true, true), incorrect_to_incorrect: n(false, false) };
+}
+
+// Researcher-coded human messages in the loop: for each category, how the AI's recommendation moved from just
+// before the message to the AI's reply to it (correctness of the option it recommended).
+export function interventionAnalysis(ids) {
+  const msgs = all(`SELECT i.id, i.response_id, i.choice, r.participant_id, t.correct_answer FROM ai_interactions i
+                    JOIN responses r ON r.id = i.response_id JOIN tasks t ON t.id = r.task_id
+                    WHERE r.mode = 'hitl' AND i.error IS NULL AND i.response_text IS NOT NULL ORDER BY i.response_id, i.id`)
+    .filter((m) => ids.has(m.participant_id));
+  const codes = new Map();
+  for (const c of all('SELECT interaction_id, code FROM intervention_codes')) (codes.get(c.interaction_id) ?? codes.set(c.interaction_id, []).get(c.interaction_id)).push(c.code);
+  const rows = [];
+  let prev = null, resp = null;
+  for (const m of msgs) {
+    if (m.response_id !== resp) { resp = m.response_id; prev = null; }
+    const before = prev, after = m.choice ?? prev;   // a reply that names no option keeps the previous recommendation
+    if (before != null) rows.push({ codes: codes.get(m.id) ?? [], before: Number(before === m.correct_answer), after: after == null ? null : Number(after === m.correct_answer) });
+    prev = after;
+  }
+  const coded = rows.filter((r) => r.codes.length);
+  return { messages: rows.length, coded: coded.length,
+    by_code: INTERVENTION_CODES.map((code) => ({ code, ...transitions(coded.filter((r) => r.codes.includes(code)), (r) => r.before, (r) => r.after) })) };
+}
+
+// Inter-rater agreement on the 0–4 rubric: every pair of evaluators who scored the same answer on the same criterion.
+// ponytail: exact / within-one agreement and mean absolute difference; compute ICC or Krippendorff's alpha from the export.
+export function raterAgreement(ids) {
+  const S = all(`SELECT a.response_id, a.answer_kind, a.evaluator_id, h.criterion_id, c.key, h.score, r.participant_id
+                 FROM human_scores h JOIN eval_assignments a ON a.id = h.assignment_id JOIN rubric_criteria c ON c.id = h.criterion_id
+                 JOIN responses r ON r.id = a.response_id WHERE a.completed_at IS NOT NULL`).filter((x) => ids.has(x.participant_id));
+  const g = new Map();
+  for (const x of S) { const k = `${x.response_id}:${x.answer_kind}:${x.criterion_id}`; (g.get(k) ?? g.set(k, []).get(k)).push(x); }
+  const pairs = [];
+  for (const xs of g.values()) for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) pairs.push({ key: xs[i].key, d: Math.abs(xs[i].score - xs[j].score) });
+  const sum = (P) => ({ pairs: P.length, exact: P.length ? P.filter((p) => p.d === 0).length / P.length : null,
+    within_one: P.length ? P.filter((p) => p.d <= 1).length / P.length : null, mean_abs_diff: P.length ? P.reduce((a, p) => a + p.d, 0) / P.length : null });
+  return { ...sum(pairs), by_criterion: [...new Set(pairs.map((p) => p.key))].map((key) => ({ key, ...sum(pairs.filter((p) => p.key === key)) })) };
+}
+
 const rate = (xs, val) => ({ mean: xs.length ? xs.filter((x) => x === val).length / xs.length : null, n: xs.length });
 
 export function participantFilter(q = {}) {
@@ -74,6 +118,9 @@ export function participantFilter(q = {}) {
   const active = getSetting('active_bank');
   const where = ['COALESCE(p.bank, ?) = ?'];
   const params = [active, q.bank || active];
+  // Real study data by default; demo/simulated sessions (mock AI) only on request, never pooled silently.
+  if ((q.data ?? 'real') === 'real') where.push('p.simulated = 0');
+  else if (q.data === 'simulated') where.push('p.simulated = 1');
   if (q.status) { where.push('p.status = ?'); params.push(q.status); }
   if (q.code) { where.push('p.code LIKE ?'); params.push(`%${q.code}%`); }
   if (q.demo_key && q.demo_value) { where.push('json_extract(p.demographics, ?) = ?'); params.push(`$.${q.demo_key.replace(/[^a-z0-9_]/gi, '')}`, q.demo_value); }
@@ -101,7 +148,9 @@ export function analytics(q = {}) {
   const taskFilter = q.task_id ? Number(q.task_id) : null;
   // Within-subjects: the condition filter applies to main-task responses (the final assessment has no condition).
   const condFilter = q.condition ? Number(q.condition) : null;
-  const resp = all(`SELECT r.*, t.ai_misleading, t.ai_planted_answer,
+  // Deliberately-wrong flag: whether deception was actually applied to that response. Without AI (solo) the item's
+  // designation is kept, so C1 is the no-AI baseline on the same items.
+  const resp = all(`SELECT r.*, CASE WHEN r.mode = 'solo' THEN t.ai_misleading ELSE COALESCE(r.ai_planted, t.ai_misleading) END AS ai_misleading, t.ai_planted_answer, t.task_set,
                       (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.error IS NULL) AS prompts,
                       (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.error IS NULL AND i.step != 'auto') AS followups
                     FROM responses r JOIN tasks t ON t.id = r.task_id WHERE r.step = 'done'`)
@@ -300,6 +349,20 @@ export function analytics(q = {}) {
         return { n: N.length, ai_direct: mean(N.map((r) => r.auto_score_ai)), ai_after: mean(N.map(after)), human_final: mean(N.map((r) => r.auto_score_final)),
           ai_changed: N.filter((r) => r.ai_answer_final && r.ai_answer_final !== r.ai_answer).length, ai_fixed: fixed, ai_broke: broke, ...verdict(fixed, broke) };
       })(),
+      // 2×2 transitions at each stage of the loop: initial AI answer → final AI answer → final human answer.
+      transitions: {
+        initial_ai_to_final_ai: transitions(R, (r) => r.auto_score_ai, after),
+        final_ai_to_human: transitions(R, after, (r) => r.auto_score_final),
+        initial_ai_to_human: transitions(R, (r) => r.auto_score_ai, (r) => r.auto_score_final),
+      },
+      // Deliberate (planted) vs natural AI errors: the model's own mistakes on items where it was not told to mislead.
+      ai_errors: [2, 3].map((c) => {
+        const M = main.filter((r) => r.condition === c && r.auto_score_ai != null);
+        const D = M.filter((r) => r.ai_misleading), N = M.filter((r) => !r.ai_misleading);
+        return { condition: c, deliberate: { items: D.length, wrong_first: D.filter((r) => !r.auto_score_ai).length, wrong_after: D.filter((r) => !after(r)).length },
+          natural: { items: N.length, wrong_first: N.filter((r) => !r.auto_score_ai).length, wrong_after: N.filter((r) => !after(r)).length } };
+      }),
+      interventions: interventionAnalysis(ids),
       review: { n: R.length, kept_right: R.filter((r) => after(r) && r.auto_score_final).length, corrected, broke,
         kept_wrong: R.filter((r) => !after(r) && !r.auto_score_final).length, ...verdict(corrected, broke),
         followups: mean(main.filter((r) => r.condition === 3).map((r) => r.followups)) },
@@ -321,7 +384,28 @@ export function analytics(q = {}) {
   rater.multi_rated = one(`SELECT COUNT(*) AS n FROM (SELECT response_id, answer_kind FROM eval_assignments
                            WHERE completed_at IS NOT NULL GROUP BY 1, 2 HAVING COUNT(*) > 1)`).n;
 
+  rater.agreement = raterAgreement(ids);
+
+  // Counterbalancing check: how many started participants got each condition order and each form order.
+  const startedParts = parts.filter((p) => p.condition_order);
+  const tallyBy = (key) => Object.entries(startedParts.reduce((m, p) => ({ ...m, [p[key] ?? '—']: (m[p[key] ?? '—'] ?? 0) + 1 }), {}))
+    .map(([value, n]) => ({ value, n })).sort((a, b) => a.value.localeCompare(b.value));
+  const distribution = { condition_orders: tallyBy('condition_order'), form_orders: tallyBy('form_order'), possible_orders: design === 'hitl3' ? 6 : 4 };
+  // Form (task set) difficulty: accuracy per form, overall and per condition.
+  const forms = [...new Set(main.map((r) => r.task_set).filter((x) => x != null))].sort();
+  const by_form = forms.map((f) => ({ form: f, accuracy: mean(main.filter((r) => r.task_set === f).map((r) => r.auto_score_final)),
+    by_condition: conds.map((c) => ({ condition: c, accuracy: mean(main.filter((r) => r.task_set === f && r.condition === c).map((r) => r.auto_score_final)) })) }));
+  // Accuracy by condition within each demographic group (expertise, background, AI use…). Descriptive only.
+  const demoOf = new Map(parts.map((p) => [p.id, p.demographics ? JSON.parse(p.demographics) : {}]));
+  const by_demographic = getSetting('demographic_fields').map((fd) => ({ key: fd.key, label: fd.label,
+    groups: fd.options.map((v) => {
+      const G = main.filter((r) => demoOf.get(r.participant_id)?.[fd.key] === v);
+      return { value: v, participants: new Set(G.map((r) => r.participant_id)).size,
+        by_condition: conds.map((c) => ({ condition: c, accuracy: mean(G.filter((r) => r.condition === c).map((r) => r.auto_score_final)) })) };
+    }).filter((g) => g.participants) }));
+  const simulated = one(`SELECT COUNT(*) AS n FROM participants p WHERE COALESCE(p.bank, ?) = ? AND p.simulated = 1`, getSetting('active_bank'), bankId).n;
+
   const interpretation = aggregateInterpretation({ summary, by_condition, kpis });
   const bank = one('SELECT id, title, status, design FROM banks WHERE id = ?', bankId);
-  return { summary, kpis, by_condition, by_round, critical, rater, interpretation, bank, design, conditions: conds, review_condition: reviewCond, active_bank: getSetting('active_bank'), ai_provider: getSetting('ai_provider'), generated_at: new Date().toISOString() };
+  return { summary, kpis, by_condition, by_round, by_form, by_demographic, distribution, simulated_participants: simulated, data: q.data ?? 'real', critical, rater, interpretation, bank, design, conditions: conds, review_condition: reviewCond, active_bank: getSetting('active_bank'), ai_provider: getSetting('ai_provider'), generated_at: new Date().toISOString() };
 }

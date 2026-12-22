@@ -1,7 +1,7 @@
-import { api, html, mount, $, busy, LOGO, formData } from './core.js?v=3';
-import { participantApp } from './participant.js?v=3';
-import { adminApp } from './admin.js?v=3';
-import { evaluatorApp } from './evaluator.js?v=3';
+import { api, html, mount, $, busy, LOGO, formData } from './core.js?v=4';
+import { participantApp } from './participant.js?v=4';
+import { adminApp } from './admin.js?v=4';
+import { evaluatorApp } from './evaluator.js?v=4';
 
 const app = $('#app');
 
@@ -15,7 +15,8 @@ async function boot() {
 
 let access = 'name';
 async function login(as = location.hash === '#/staff' ? 'staff' : 'participant', resume = false) {
-  access = (await api('GET', '/api/public-config').catch(() => null))?.participant_access ?? 'name';
+  const cfg = (await api('GET', '/api/public-config').catch(() => null)) ?? {};
+  access = cfg.participant_access ?? 'name';
   const byCode = access === 'code';
   mount(app, html`
   <div class="login">
@@ -28,8 +29,9 @@ async function login(as = location.hash === '#/staff' ? 'staff' : 'participant',
       ${LOGO}
       <div>
         <p class="eyebrow">Controlled experimental study</p>
-        <h1>The Impact of Generative AI Usage Patterns on Human Cognitive Performance and Independent Problem-Solving</h1>
-        <p class="brand-extra">A research platform for a controlled experiment on problem-solving with and without an AI assistant.</p>
+        <h1>${cfg.study_title ?? 'Research study'}</h1>
+        <p class="brand-extra">${cfg.study_intro ?? ''}</p>
+        ${cfg.demo && html`<p class="badge warn" style="margin-top:.5rem">DEMO MODE · simulated AI · not study data</p>`}
       </div>
       <p class="small brand-extra" style="color:#8597b5">${byCode ? 'Your responses are stored under an anonymous participant ID. No names or contact details are collected.'
         : 'For analysis, responses are stored under an anonymous code. Your name is visible only to the research team and is never included in exported research data.'}</p>
