@@ -86,7 +86,10 @@ export const secs = (s) => {
 export const dt = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 export const tm = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
 export const CONDITIONS = { 1: 'No AI', 2: 'AI from start', 3: 'Attempt first, then AI', 4: 'Attempt, AI, critical evaluation' };
-export const condBadge = (c) => (c ? html`<span class="badge"><span class="dot cond-${c}"></span>C${c} · ${CONDITIONS[c]}</span>` : html`<span class="badge">Unassigned</span>`);
+// Human-in-the-loop banks (design 'hitl3') use three different conditions under the same numbers.
+export const HITL_CONDITIONS = { 1: 'Human only', 2: 'AI only (as-is)', 3: 'Human-in-the-loop' };
+export const condLabels = (design) => (design === 'hitl3' ? HITL_CONDITIONS : CONDITIONS);
+export const condBadge = (c, design) => (c ? html`<span class="badge"><span class="dot cond-${c}"></span>C${c} · ${condLabels(design)[c]}</span>` : html`<span class="badge">Unassigned</span>`);
 export const STATUS = { registered: ['Not started', ''], consented: ['Consented', 'blue'], profiled: ['Profile done', 'blue'], main: ['Main tasks', 'warn'],
   final: ['Final assessment', 'warn'], completed: ['Completed', 'good'], withdrawn: ['Withdrawn', 'bad'] };
 export const statusBadge = (s) => html`<span class="badge ${STATUS[s]?.[1] || ''}">${STATUS[s]?.[0] || s}</span>`;

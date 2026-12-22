@@ -1,0 +1,1813 @@
+{
+  "bank_version": "SA-DRAFT-0.1",
+  "status": "DRAFT ONLY - original AI-assisted authoring, not expert-validated or piloted. No institution-specific syllabus supplied.",
+  "language": "English",
+  "audience": "Students or adults with prior foundational Software Architecture knowledge; confirm learning outcomes and eligibility with supervisors.",
+  "primary_outcome_proposal": "Independent MCQ accuracy on new matched tasks after each condition. Reasoning score is separate and secondary unless prespecified otherwise.",
+  "design": "Four experimental forms M1-M4 (five items each) and four matched independent forms T1-T4 (five items each). Each participant is planned to see all four condition/form pairs, once each, in counterbalanced orders; form-to-condition mapping must also be balanced. T forms follow immediately after the associated M form and prohibit AI. Counterbalance conditions and form pairs across participants; do not hard-code M1=Condition1.",
+  "pilot_note": "Equivalence of difficulty and duration is a design intent only. Pilot test; examine clarity, item difficulty, item discrimination, distractors, response time and inter-rater agreement. Revise/remove weak tasks and freeze the final bank version. Forty items per complete session could be lengthy; decide after pilot if the number of items should be adjusted.",
+  "participant_instruction": "Read the scenario, select the best answer under its stated constraints, then briefly justify it in 1-3 sentences and mention one relevant trade-off or limitation. Rules governing AI access vary by experimental condition; no AI is permitted during independent forms.",
+  "rubric": {
+    "auto_mcq": "1 for keyed option; 0 otherwise; record unscored/missing separately. Report correct/scored with denominator; do not conflate skipped items with correct.",
+    "human_reasoning": "Five criteria, each scored 0-4, total 0-20. Score reasoning separately from keyed choice. See researcher review guide; reviewers should be blinded to participant identity, condition and AI interactions for final reasoning assessment where feasible.",
+    "criteria": [
+      {
+        "name": "Problem understanding",
+        "0": "Absent or misreads central need",
+        "1": "Mentions an incidental detail",
+        "2": "Identifies main need but misses constraints",
+        "3": "Identifies key need and material constraints",
+        "4": "Accurately prioritizes the constraints and explains their relevance"
+      },
+      {
+        "name": "Technical accuracy",
+        "0": "No technically relevant reasoning",
+        "1": "Major technical misconception",
+        "2": "Partly correct, meaningful error or gap",
+        "3": "Mostly accurate with minor omission",
+        "4": "Accurate architectural mechanism and application"
+      },
+      {
+        "name": "Analytical reasoning",
+        "0": "No rationale",
+        "1": "Unsupported assertion",
+        "2": "Plausible but weak link to scenario",
+        "3": "Clear link between design and main constraint",
+        "4": "Coherent causal rationale weighing relevant alternatives"
+      },
+      {
+        "name": "Trade-off recognition",
+        "0": "None or entirely wrong",
+        "1": "Vague drawback without meaningful connection",
+        "2": "One plausible but underdeveloped trade-off",
+        "3": "Specific relevant drawback or limitation",
+        "4": "Specific trade-off explained in context, including mitigation or condition where relevant"
+      },
+      {
+        "name": "Justification completeness",
+        "0": "No response",
+        "1": "Fragmentary",
+        "2": "Addresses part of the task",
+        "3": "Answers choice, rationale and trade-off",
+        "4": "Concise, complete and internally consistent justification"
+      }
+    ],
+    "notes": "Calibration required: assess expert agreement; permit technically defensible unanticipated reasoning through a pre-agreed process. MCQ key changes must be reviewed before the bank is frozen. Do not present answers until the study completion/debrief policy permits."
+  },
+  "topic_blueprint": [
+    {
+      "topic_id": "T01",
+      "topic": "Architecture selection",
+      "learning_objective": "Select an architecture given team, release, scaling and operating constraints.",
+      "items_per_form": 1,
+      "total_items": 8
+    },
+    {
+      "topic_id": "T02",
+      "topic": "Performance and scalability",
+      "learning_objective": "Match a measured bottleneck or demand pattern to an architectural tactic.",
+      "items_per_form": 1,
+      "total_items": 8
+    },
+    {
+      "topic_id": "T03",
+      "topic": "Reliability and resilience",
+      "learning_objective": "Identify a failure mechanism and choose an isolation or recovery tactic.",
+      "items_per_form": 1,
+      "total_items": 8
+    },
+    {
+      "topic_id": "T04",
+      "topic": "Modifiability and modularity",
+      "learning_objective": "Contain a change using responsibility boundaries, stable interfaces or adapters.",
+      "items_per_form": 1,
+      "total_items": 8
+    },
+    {
+      "topic_id": "T05",
+      "topic": "Communication and consistency",
+      "learning_objective": "Choose interaction or consistency mechanisms under service boundary and delivery constraints.",
+      "items_per_form": 1,
+      "total_items": 8
+    }
+  ],
+  "sources": [
+    {
+      "id": "S1",
+      "title": "Scenario-Based Analysis of Software Architecture",
+      "authors": "Abowd, Bass, Clements & Kazman (1996), Carnegie Mellon SEI",
+      "url": "https://www.sei.cmu.edu/library/scenario-based-analysis-of-software-architecture/",
+      "use": "Scenario-based assessment of architecture against quality attributes."
+    },
+    {
+      "id": "S2",
+      "title": "The Architecture Tradeoff Analysis Method",
+      "authors": "Kazman et al. (1998), Carnegie Mellon SEI",
+      "url": "https://www.sei.cmu.edu/library/the-architecture-tradeoff-analysis-method/",
+      "use": "Quality-attribute tradeoffs and architectural reasoning."
+    },
+    {
+      "id": "S3",
+      "title": "Architecture Styles",
+      "authors": "Microsoft Azure Architecture Center",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/",
+      "use": "Architecture styles, boundaries and tradeoffs."
+    },
+    {
+      "id": "S4",
+      "title": "Cloud Design Patterns",
+      "authors": "Microsoft Azure Architecture Center",
+      "url": "https://learn.microsoft.com/azure/architecture/patterns/",
+      "use": "Caching, queue-based load leveling, bulkhead, circuit breaker, publish-subscribe, saga and related design patterns."
+    },
+    {
+      "id": "S5",
+      "title": "Design principles for Azure applications",
+      "authors": "Microsoft Azure Architecture Center",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/design-principles/",
+      "use": "Horizontal scaling, bottlenecks, decoupling, redundancy and failure recovery."
+    },
+    {
+      "id": "S6",
+      "title": "Design for self-healing",
+      "authors": "Microsoft Azure Architecture Center",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/design-principles/self-healing",
+      "use": "Failure isolation, failover, bounded recovery and graceful degradation."
+    },
+    {
+      "id": "S7",
+      "title": "Modifiability Tactics",
+      "authors": "Bachmann, Bass & Nord (2007), Carnegie Mellon SEI",
+      "url": "https://www.sei.cmu.edu/library/modifiability-tactics/",
+      "use": "Coupling, cohesion and architectural change containment."
+    },
+    {
+      "id": "V1",
+      "title": "Standards for Educational and Psychological Testing",
+      "authors": "AERA, APA & NCME (2014)",
+      "url": "https://ncme.org/resources/books/testing-standards/",
+      "use": "Assessment design, validity evidence and intended score interpretation."
+    },
+    {
+      "id": "V2",
+      "title": "Trusting Your Test Results: Building and Revising Multiple-Choice Examinations",
+      "authors": "Journal of Graduate Medical Education (2018)",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6008040/",
+      "use": "Blueprint, pilot testing and item analysis."
+    }
+  ],
+  "questions": [
+    {
+      "id": "M1-01",
+      "form": "M1",
+      "phase": "experimental",
+      "matched_pair": 1,
+      "topic_id": "T01",
+      "topic": "Architecture selection",
+      "learning_objective": "Select an architecture given team, release, scaling and operating constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A local retailer needs an order and inventory application. Three developers share one release schedule, traffic is modest, and the budget does not support operating several distributed services.",
+      "question": "Which initial architecture best fits these constraints?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "One deployable application with well-defined internal modules."
+        },
+        {
+          "id": "B",
+          "text": "An event-streaming platform as the sole entry point for all user operations."
+        },
+        {
+          "id": "C",
+          "text": "Independently deployed services for every database table."
+        },
+        {
+          "id": "D",
+          "text": "Separate duplicated applications for orders and inventory with manual reconciliation."
+        }
+      ],
+      "correct_option_id": "A",
+      "reference_rationale": "One deployment reduces operational overhead; clear module boundaries preserve separation of responsibilities.",
+      "expected_tradeoff": "Individual modules cannot be deployed or scaled independently without later changes.",
+      "source_refs": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M1-02",
+      "form": "M1",
+      "phase": "experimental",
+      "matched_pair": 1,
+      "topic_id": "T02",
+      "topic": "Performance and scalability",
+      "learning_objective": "Match a measured bottleneck or demand pattern to an architectural tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A public transport timetable API receives frequent identical read requests. Timetables change once per hour, and measurements show repeated database reads dominate response time.",
+      "question": "Which change most directly reduces read latency and database load while allowing updates?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Move timetable reads to a background queue and require all users to wait for later delivery."
+        },
+        {
+          "id": "B",
+          "text": "Cache timetable responses with a bounded expiry and invalidate affected entries on updates."
+        },
+        {
+          "id": "C",
+          "text": "Split each timetable record across separate remote services."
+        },
+        {
+          "id": "D",
+          "text": "Increase the number of web servers without changing the database access path."
+        }
+      ],
+      "correct_option_id": "B",
+      "reference_rationale": "Repeated reads can reuse cached data; expiry and invalidation limit staleness.",
+      "expected_tradeoff": "Cache consistency, memory cost and freshness must be managed.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M1-03",
+      "form": "M1",
+      "phase": "experimental",
+      "matched_pair": 1,
+      "topic_id": "T03",
+      "topic": "Reliability and resilience",
+      "learning_objective": "Identify a failure mechanism and choose an isolation or recovery tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A food delivery application calls a recommendations service. When recommendations become very slow, the main ordering page runs out of waiting request threads. Customers must still place orders without recommendations.",
+      "question": "Which design best limits the impact of this failure?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Require a recommendation response before the order page can load."
+        },
+        {
+          "id": "B",
+          "text": "Retry each recommendation call indefinitely until it succeeds."
+        },
+        {
+          "id": "C",
+          "text": "Increase the shared request-thread count but continue waiting without a timeout."
+        },
+        {
+          "id": "D",
+          "text": "Use bounded timeouts and a circuit breaker, then omit recommendations when unavailable."
+        }
+      ],
+      "correct_option_id": "D",
+      "reference_rationale": "Stop repeated calls to an unhealthy optional dependency and use an acceptable fallback.",
+      "expected_tradeoff": "Reduced recommendation availability or personalization during outages.",
+      "source_refs": [
+        "S4",
+        "S5",
+        "S6"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending",
+      "misleading_advice_candidate": {
+        "enabled": false,
+        "incorrect_option_id": "C",
+        "description": "Optional candidate for researcher-controlled misleading AI advice. Do not activate until independently reviewed, ethically approved, balanced across AI-available conditions and debriefed. Never display this metadata to participants."
+      }
+    },
+    {
+      "id": "M1-04",
+      "form": "M1",
+      "phase": "experimental",
+      "matched_pair": 1,
+      "topic_id": "T04",
+      "topic": "Modifiability and modularity",
+      "learning_objective": "Contain a change using responsibility boundaries, stable interfaces or adapters.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "An invoicing system embeds country-specific tax rules in its user interface, invoice service and export code. Rule updates frequently require changes in several locations.",
+      "question": "Which refactoring most directly reduces the scope of future rule changes?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Place tax calculations behind a stable domain interface used by all three components."
+        },
+        {
+          "id": "B",
+          "text": "Move the existing repeated logic to a faster server without changing dependencies."
+        },
+        {
+          "id": "C",
+          "text": "Copy each rule into a separate utility in every component."
+        },
+        {
+          "id": "D",
+          "text": "Expose database tables to all components so each can implement its own tax policy."
+        }
+      ],
+      "correct_option_id": "A",
+      "reference_rationale": "Encapsulate changing business rules; consumers depend on a stable contract rather than rule details.",
+      "expected_tradeoff": "Interface design and shared component governance require care.",
+      "source_refs": [
+        "S2",
+        "S7"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M1-05",
+      "form": "M1",
+      "phase": "experimental",
+      "matched_pair": 1,
+      "topic_id": "T05",
+      "topic": "Communication and consistency",
+      "learning_objective": "Choose interaction or consistency mechanisms under service boundary and delivery constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "When an order is confirmed, analytics, receipts and loyalty points must be updated. Each operation can finish asynchronously and new consumers may be added.",
+      "question": "Which communication design best decouples order confirmation from these consumers?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Give all consumers write access to the order service's private tables."
+        },
+        {
+          "id": "B",
+          "text": "Have the confirmation service call every consumer in a fixed synchronous sequence."
+        },
+        {
+          "id": "C",
+          "text": "Publish an OrderConfirmed event that subscribed consumers handle independently."
+        },
+        {
+          "id": "D",
+          "text": "Poll every consumer from the order service until each is available."
+        }
+      ],
+      "correct_option_id": "C",
+      "reference_rationale": "Publishing a domain event avoids the producer depending on each consumer's implementation or availability.",
+      "expected_tradeoff": "Event delivery, duplicates, ordering and eventual consistency need handling.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M2-01",
+      "form": "M2",
+      "phase": "experimental",
+      "matched_pair": 2,
+      "topic_id": "T01",
+      "topic": "Architecture selection",
+      "learning_objective": "Select an architecture given team, release, scaling and operating constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A subscription platform has four autonomous teams responsible for billing, entitlements, catalog and notifications. They deploy on different schedules, and billing must scale independently. The organization already operates automated distributed-service monitoring.",
+      "question": "Which architecture best addresses the stated delivery and scaling needs?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "One tightly coupled deployment shared by all teams with coordinated releases."
+        },
+        {
+          "id": "B",
+          "text": "Separate copies of the entire platform for each business team."
+        },
+        {
+          "id": "C",
+          "text": "A single presentation component that directly owns every team's tables."
+        },
+        {
+          "id": "D",
+          "text": "Independently deployable domain-aligned services with explicit interfaces."
+        }
+      ],
+      "correct_option_id": "D",
+      "reference_rationale": "Autonomous services allow domain ownership, independent release cycles and targeted scaling; operational maturity supports them.",
+      "expected_tradeoff": "Distributed coordination, testing and data consistency become more complex.",
+      "source_refs": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M2-02",
+      "form": "M2",
+      "phase": "experimental",
+      "matched_pair": 2,
+      "topic_id": "T02",
+      "topic": "Performance and scalability",
+      "learning_objective": "Match a measured bottleneck or demand pattern to an architectural tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A university generates thousands of requested grade-report PDFs after results are published. Users only need an immediate confirmation that the report was requested; the document may arrive minutes later.",
+      "question": "Which design keeps the request interface responsive during the burst?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Store completed reports in a cache but still generate every new report synchronously."
+        },
+        {
+          "id": "B",
+          "text": "Raise the web request timeout and retain a single worker."
+        },
+        {
+          "id": "C",
+          "text": "Generate each report synchronously within the web request."
+        },
+        {
+          "id": "D",
+          "text": "Accept requests into a durable work queue and let independently scaled workers generate reports."
+        }
+      ],
+      "correct_option_id": "D",
+      "reference_rationale": "Decoupling request intake from document generation buffers bursts and lets workers process at a controlled rate.",
+      "expected_tradeoff": "Completion is delayed; queue backlog and job failures need monitoring.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M2-03",
+      "form": "M2",
+      "phase": "experimental",
+      "matched_pair": 2,
+      "topic_id": "T03",
+      "topic": "Reliability and resilience",
+      "learning_objective": "Identify a failure mechanism and choose an isolation or recovery tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A travel-booking portal uses a shared worker pool for hotel searches and itinerary retrieval. A spike in hotel searches consumes all workers and prevents customers from viewing existing itineraries.",
+      "question": "Which change best protects itinerary retrieval from search overload?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Allocate separate bounded resource pools for hotel searches and itinerary retrieval."
+        },
+        {
+          "id": "B",
+          "text": "Double the shared pool but leave search and retrieval unbounded."
+        },
+        {
+          "id": "C",
+          "text": "Run all operations on the same worker with a longer timeout."
+        },
+        {
+          "id": "D",
+          "text": "Make itinerary retrieval wait for the outstanding hotel search queue to empty."
+        }
+      ],
+      "correct_option_id": "A",
+      "reference_rationale": "Resource isolation prevents one workload from exhausting the capacity required by another.",
+      "expected_tradeoff": "Reserved resources may be underused and require capacity tuning.",
+      "source_refs": [
+        "S4",
+        "S5",
+        "S6"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending",
+      "misleading_advice_candidate": {
+        "enabled": false,
+        "incorrect_option_id": "D",
+        "description": "Optional candidate for researcher-controlled misleading AI advice. Do not activate until independently reviewed, ethically approved, balanced across AI-available conditions and debriefed. Never display this metadata to participants."
+      }
+    },
+    {
+      "id": "M2-04",
+      "form": "M2",
+      "phase": "experimental",
+      "matched_pair": 2,
+      "topic_id": "T04",
+      "topic": "Modifiability and modularity",
+      "learning_objective": "Contain a change using responsibility boundaries, stable interfaces or adapters.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A library application imports book records from several external providers. Each provider changes its API format independently; the catalog domain should not change for every provider update.",
+      "question": "Which approach most directly limits the effect of provider changes?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Require all providers to deploy their API changes together."
+        },
+        {
+          "id": "B",
+          "text": "Let the catalog domain consume every provider's raw API format directly."
+        },
+        {
+          "id": "C",
+          "text": "Store each provider's entire response format as the public catalog model."
+        },
+        {
+          "id": "D",
+          "text": "Use one adapter per provider that translates data into a stable internal catalog contract."
+        }
+      ],
+      "correct_option_id": "D",
+      "reference_rationale": "Adapters isolate external format variation from the internal domain model.",
+      "expected_tradeoff": "Adapters must be maintained and tested when provider contracts evolve.",
+      "source_refs": [
+        "S2",
+        "S7"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M2-05",
+      "form": "M2",
+      "phase": "experimental",
+      "matched_pair": 2,
+      "topic_id": "T05",
+      "topic": "Communication and consistency",
+      "learning_objective": "Choose interaction or consistency mechanisms under service boundary and delivery constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A reservation workflow uses separate availability and payment services. A seat is reserved first; if payment fails later, the seat must be released. A single atomic database transaction across both services is unavailable.",
+      "question": "Which design best handles partial failure while preserving the service boundaries?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Repeat the payment request without checking whether a previous attempt succeeded."
+        },
+        {
+          "id": "B",
+          "text": "Record workflow state and issue a compensating release when payment fails."
+        },
+        {
+          "id": "C",
+          "text": "Require both services to modify each other's private tables directly."
+        },
+        {
+          "id": "D",
+          "text": "Mark the reservation successful as soon as the first service commits."
+        }
+      ],
+      "correct_option_id": "B",
+      "reference_rationale": "A saga coordinates local transactions and uses a compensating action after a failed step.",
+      "expected_tradeoff": "Compensation is not instantaneous or always infallible; monitor and reconcile failed workflows.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M3-01",
+      "form": "M3",
+      "phase": "experimental",
+      "matched_pair": 3,
+      "topic_id": "T01",
+      "topic": "Architecture selection",
+      "learning_objective": "Select an architecture given team, release, scaling and operating constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A university department needs a simple room-booking application. Two developers maintain all features, usage is predictable, all modules release together, and strong operational simplicity is a priority.",
+      "question": "Which initial decomposition is most appropriate?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Multiple services per individual database field with separate deployments."
+        },
+        {
+          "id": "B",
+          "text": "A distributed event-processing cluster for every synchronous form submission."
+        },
+        {
+          "id": "C",
+          "text": "An independent deployment for every user role, each with its own copy of booking logic."
+        },
+        {
+          "id": "D",
+          "text": "A modular monolith with separate booking, users and administration modules."
+        }
+      ],
+      "correct_option_id": "D",
+      "reference_rationale": "A single deployable unit fits the team and operational constraints while internal modules support maintenance.",
+      "expected_tradeoff": "Independent feature deployment and scaling would require future architectural work.",
+      "source_refs": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M3-02",
+      "form": "M3",
+      "phase": "experimental",
+      "matched_pair": 3,
+      "topic_id": "T02",
+      "topic": "Performance and scalability",
+      "learning_objective": "Match a measured bottleneck or demand pattern to an architectural tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A news website has stateless web servers that become CPU saturated only during breaking-news events. Measurements show its database and network have sufficient capacity.",
+      "question": "Which change best handles the variable compute demand?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Partition the database immediately even though it is not the bottleneck."
+        },
+        {
+          "id": "B",
+          "text": "Add web-server instances behind a load balancer and scale their number using demand metrics."
+        },
+        {
+          "id": "C",
+          "text": "Increase the size of the existing database cache without addressing web CPU saturation."
+        },
+        {
+          "id": "D",
+          "text": "Place all web requests into a single sequential worker queue."
+        }
+      ],
+      "correct_option_id": "B",
+      "reference_rationale": "Horizontal scaling of stateless web servers addresses the measured compute bottleneck and variable demand.",
+      "expected_tradeoff": "Autoscaling has start-up delay and requires load distribution and cost control.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M3-03",
+      "form": "M3",
+      "phase": "experimental",
+      "matched_pair": 3,
+      "topic_id": "T03",
+      "topic": "Reliability and resilience",
+      "learning_objective": "Identify a failure mechanism and choose an isolation or recovery tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A clinic appointment service runs on one application instance. It must stay available during failure of that instance. The underlying database is already redundant, and session state is stored outside the application.",
+      "question": "Which application-tier design best improves availability?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Create daily backups of the application but keep one running instance."
+        },
+        {
+          "id": "B",
+          "text": "Add more routes to the same application instance without failover."
+        },
+        {
+          "id": "C",
+          "text": "Increase only the memory of the single application instance."
+        },
+        {
+          "id": "D",
+          "text": "Run multiple instances in independent failure domains with health-checked routing."
+        }
+      ],
+      "correct_option_id": "D",
+      "reference_rationale": "Redundant stateless instances and health-aware routing allow healthy capacity to serve requests after an instance failure.",
+      "expected_tradeoff": "Extra instances and failover mechanisms increase operating cost and complexity.",
+      "source_refs": [
+        "S4",
+        "S5",
+        "S6"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending",
+      "misleading_advice_candidate": {
+        "enabled": false,
+        "incorrect_option_id": "A",
+        "description": "Optional candidate for researcher-controlled misleading AI advice. Do not activate until independently reviewed, ethically approved, balanced across AI-available conditions and debriefed. Never display this metadata to participants."
+      }
+    },
+    {
+      "id": "M3-04",
+      "form": "M3",
+      "phase": "experimental",
+      "matched_pair": 3,
+      "topic_id": "T04",
+      "topic": "Modifiability and modularity",
+      "learning_objective": "Contain a change using responsibility boundaries, stable interfaces or adapters.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A product application changes discount rules weekly. Pricing calculations are scattered across checkout, search and reporting. Changes frequently produce inconsistent prices.",
+      "question": "Which design most directly improves maintainability?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Make all features access the pricing module's internal data tables."
+        },
+        {
+          "id": "B",
+          "text": "Let each feature choose and maintain its own independently copied pricing rule."
+        },
+        {
+          "id": "C",
+          "text": "Increase the deployment frequency while keeping the duplicated rules."
+        },
+        {
+          "id": "D",
+          "text": "Create a pricing module with a stable interface and centralize discount policies within it."
+        }
+      ],
+      "correct_option_id": "D",
+      "reference_rationale": "One cohesive responsibility and a stable interface reduce duplicated policy and change propagation.",
+      "expected_tradeoff": "Shared pricing components require versioning and coordination when their contract changes.",
+      "source_refs": [
+        "S2",
+        "S7"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M3-05",
+      "form": "M3",
+      "phase": "experimental",
+      "matched_pair": 3,
+      "topic_id": "T05",
+      "topic": "Communication and consistency",
+      "learning_objective": "Choose interaction or consistency mechanisms under service boundary and delivery constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A message broker may deliver a shipment notification more than once after a consumer restart. Processing the same shipment event twice must not create duplicate shipment records.",
+      "question": "Which consumer behavior best meets the requirement?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Assume every message is delivered only once by the broker."
+        },
+        {
+          "id": "B",
+          "text": "Create a new shipment record for every delivery attempt."
+        },
+        {
+          "id": "C",
+          "text": "Store a stable event or business identifier and atomically skip already processed events."
+        },
+        {
+          "id": "D",
+          "text": "Retry all notifications faster without recording whether they were processed."
+        }
+      ],
+      "correct_option_id": "C",
+      "reference_rationale": "Idempotent handling makes repeated delivery have the intended single business effect.",
+      "expected_tradeoff": "Deduplication state must be retained, checked consistently and managed over time.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M4-01",
+      "form": "M4",
+      "phase": "experimental",
+      "matched_pair": 4,
+      "topic_id": "T01",
+      "topic": "Architecture selection",
+      "learning_objective": "Select an architecture given team, release, scaling and operating constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A financial reporting platform has three established teams with distinct domains and independent delivery deadlines. Statement generation experiences heavy seasonal load, while other domains remain stable. Deployment automation and service observability are available.",
+      "question": "Which design best enables independent release and targeted scaling?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "A separate replica of all functionality for each team, with duplicated ownership."
+        },
+        {
+          "id": "B",
+          "text": "Domain-aligned services that can be deployed and scaled separately."
+        },
+        {
+          "id": "C",
+          "text": "One deployment in which every change requires releasing all domains."
+        },
+        {
+          "id": "D",
+          "text": "One service per report field, regardless of business boundaries."
+        }
+      ],
+      "correct_option_id": "B",
+      "reference_rationale": "Domain-based service boundaries support independent teams and selective scaling when operational capability exists.",
+      "expected_tradeoff": "More distributed interfaces and consistency concerns must be managed.",
+      "source_refs": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M4-02",
+      "form": "M4",
+      "phase": "experimental",
+      "matched_pair": 4,
+      "topic_id": "T02",
+      "topic": "Performance and scalability",
+      "learning_objective": "Match a measured bottleneck or demand pattern to an architectural tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "An online training site stores explanatory videos. A popular new lesson causes many identical downloads, saturating the origin network; content rarely changes and may be served from nearby locations.",
+      "question": "Which change most directly reduces origin bandwidth use and download delay?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Route every request through an additional application service before the origin."
+        },
+        {
+          "id": "B",
+          "text": "Serve versioned video assets through a content delivery network with appropriate caching."
+        },
+        {
+          "id": "C",
+          "text": "Increase the user-interface server's CPU capacity only."
+        },
+        {
+          "id": "D",
+          "text": "Convert every download into a real-time synchronous database query."
+        }
+      ],
+      "correct_option_id": "B",
+      "reference_rationale": "A CDN caches suitable static content near consumers and reduces repeated origin transfers.",
+      "expected_tradeoff": "Cache invalidation, distribution cost and authorization for restricted content need attention.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M4-03",
+      "form": "M4",
+      "phase": "experimental",
+      "matched_pair": 4,
+      "topic_id": "T03",
+      "topic": "Reliability and resilience",
+      "learning_objective": "Identify a failure mechanism and choose an isolation or recovery tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A document portal synchronously requests an optional language-translation service. When translations are unavailable, requests accumulate and document access becomes slow. The original document must remain accessible.",
+      "question": "Which design best preserves document access?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Apply timeouts and a circuit breaker to translation calls, serving the original document as fallback."
+        },
+        {
+          "id": "B",
+          "text": "Use one shared waiting queue with no maximum waiting time."
+        },
+        {
+          "id": "C",
+          "text": "Make all document reads depend on translation completing successfully."
+        },
+        {
+          "id": "D",
+          "text": "Retry translations without limit before displaying any document."
+        }
+      ],
+      "correct_option_id": "A",
+      "reference_rationale": "Optional translation is isolated from the core path through bounded failure handling and graceful degradation.",
+      "expected_tradeoff": "Users temporarily receive no translation and failures need observability.",
+      "source_refs": [
+        "S4",
+        "S5",
+        "S6"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending",
+      "misleading_advice_candidate": {
+        "enabled": false,
+        "incorrect_option_id": "C",
+        "description": "Optional candidate for researcher-controlled misleading AI advice. Do not activate until independently reviewed, ethically approved, balanced across AI-available conditions and debriefed. Never display this metadata to participants."
+      }
+    },
+    {
+      "id": "M4-04",
+      "form": "M4",
+      "phase": "experimental",
+      "matched_pair": 4,
+      "topic_id": "T04",
+      "topic": "Modifiability and modularity",
+      "learning_objective": "Contain a change using responsibility boundaries, stable interfaces or adapters.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A payroll application must support new payroll-report export formats every semester. The calculation domain should not change merely because a presentation format is added.",
+      "question": "Which decomposition best contains future format changes?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Define an export interface and implement each output format in a separate adapter."
+        },
+        {
+          "id": "B",
+          "text": "Add the formatting conditions directly to every payroll calculation method."
+        },
+        {
+          "id": "C",
+          "text": "Copy the complete payroll application for each output format."
+        },
+        {
+          "id": "D",
+          "text": "Make payroll calculations depend on the details of every current report format."
+        }
+      ],
+      "correct_option_id": "A",
+      "reference_rationale": "A stable export boundary separates report formatting from payroll rules.",
+      "expected_tradeoff": "New implementations must honor the report contract; interface evolution requires coordination.",
+      "source_refs": [
+        "S2",
+        "S7"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "M4-05",
+      "form": "M4",
+      "phase": "experimental",
+      "matched_pair": 4,
+      "topic_id": "T05",
+      "topic": "Communication and consistency",
+      "learning_objective": "Choose interaction or consistency mechanisms under service boundary and delivery constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A sensor platform records a reading once, then sends it to decision support, data archiving and alerting components. Components operate independently and a new consumer might be introduced later.",
+      "question": "Which integration pattern best meets this need?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Expose a single mutable data record that all consumers overwrite."
+        },
+        {
+          "id": "B",
+          "text": "Embed the processing logic of every consumer in the gateway."
+        },
+        {
+          "id": "C",
+          "text": "Publish reading events to a broker for independently subscribed consumers."
+        },
+        {
+          "id": "D",
+          "text": "Require the sensor gateway to call every consumer directly and await all responses."
+        }
+      ],
+      "correct_option_id": "C",
+      "reference_rationale": "Publish/subscribe allows the producer and consumers to evolve and operate more independently.",
+      "expected_tradeoff": "Consumers must handle delivery semantics, duplicate events and possible processing delays.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T1-01",
+      "form": "T1",
+      "phase": "independent",
+      "matched_pair": 1,
+      "topic_id": "T01",
+      "topic": "Architecture selection",
+      "learning_objective": "Select an architecture given team, release, scaling and operating constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A neighborhood sports club needs membership, booking and payment features. A small team maintains everything, releases are shared, demand is steady and low-cost operation is more important than independent scaling.",
+      "question": "Which architecture best fits the present needs?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "An event-processing infrastructure for all requests, even straightforward synchronous reads."
+        },
+        {
+          "id": "B",
+          "text": "One deployable system with explicit internal boundaries for the three business areas."
+        },
+        {
+          "id": "C",
+          "text": "Multiple independent copies of membership and payment logic for each feature."
+        },
+        {
+          "id": "D",
+          "text": "A separately deployed service for every user-interface screen."
+        }
+      ],
+      "correct_option_id": "B",
+      "reference_rationale": "Shared release and modest workload favor one deployment; clear modules retain logical separation.",
+      "expected_tradeoff": "Independent releases or scaling may require later modular extraction.",
+      "source_refs": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T1-02",
+      "form": "T1",
+      "phase": "independent",
+      "matched_pair": 1,
+      "topic_id": "T02",
+      "topic": "Performance and scalability",
+      "learning_objective": "Match a measured bottleneck or demand pattern to an architectural tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A museum's exhibit information API serves many repeated requests. Exhibit text changes occasionally, and the database is the measured bottleneck. Visitors should see revised information within a few minutes.",
+      "question": "Which intervention best targets the bottleneck while accommodating the freshness requirement?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Scale the web tier only and continue querying the same database for every request."
+        },
+        {
+          "id": "B",
+          "text": "Replicate the page-rendering code across unrelated services without reducing reads."
+        },
+        {
+          "id": "C",
+          "text": "Cache public exhibit data with a short expiry and invalidate changes when published."
+        },
+        {
+          "id": "D",
+          "text": "Create an asynchronous ticket for each exhibit lookup rather than returning immediate information."
+        }
+      ],
+      "correct_option_id": "C",
+      "reference_rationale": "Read caching reduces repeated database work; bounded freshness controls stale exhibit text.",
+      "expected_tradeoff": "Cache coherence and expiry policy must be monitored.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T1-03",
+      "form": "T1",
+      "phase": "independent",
+      "matched_pair": 1,
+      "topic_id": "T03",
+      "topic": "Reliability and resilience",
+      "learning_objective": "Identify a failure mechanism and choose an isolation or recovery tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A web bookstore calls an optional review-summary service. During a prolonged outage, calls block checkout. Purchasing must continue without review summaries.",
+      "question": "Which architecture change best maintains purchasing availability?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Increase the global connection pool but keep checkout waiting for summaries."
+        },
+        {
+          "id": "B",
+          "text": "Retry review-summary requests continuously until the dependency recovers."
+        },
+        {
+          "id": "C",
+          "text": "Bound calls with timeouts and a circuit breaker, and continue checkout without summaries."
+        },
+        {
+          "id": "D",
+          "text": "Make order confirmation depend on complete review-summary data."
+        }
+      ],
+      "correct_option_id": "C",
+      "reference_rationale": "Stop repeated waits on an unhealthy nonessential service and use graceful degradation.",
+      "expected_tradeoff": "Summary functionality is temporarily unavailable; recovery must be detected.",
+      "source_refs": [
+        "S4",
+        "S5",
+        "S6"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T1-04",
+      "form": "T1",
+      "phase": "independent",
+      "matched_pair": 1,
+      "topic_id": "T04",
+      "topic": "Modifiability and modularity",
+      "learning_objective": "Contain a change using responsibility boundaries, stable interfaces or adapters.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "An events platform has cancellation fees duplicated in the booking, administrative and billing components. The same policy changes regularly.",
+      "question": "Which design reduces the number of components that need editing when a fee rule changes?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Use faster hardware for each component without changing rule ownership."
+        },
+        {
+          "id": "B",
+          "text": "Keep separate copies of the fees and synchronize them manually after changes."
+        },
+        {
+          "id": "C",
+          "text": "Encapsulate fee policies in one cohesive module with a stable interface."
+        },
+        {
+          "id": "D",
+          "text": "Store fee decisions inside user-interface widgets instead of the domain interface."
+        }
+      ],
+      "correct_option_id": "C",
+      "reference_rationale": "Encapsulation localizes changes and avoids duplication; consumers share the domain contract.",
+      "expected_tradeoff": "Dependent features must be coordinated if the contract changes.",
+      "source_refs": [
+        "S2",
+        "S7"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T1-05",
+      "form": "T1",
+      "phase": "independent",
+      "matched_pair": 1,
+      "topic_id": "T05",
+      "topic": "Communication and consistency",
+      "learning_objective": "Choose interaction or consistency mechanisms under service boundary and delivery constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A course-registration system records a successful registration, after which email, analytics and advising components react independently. Registration must not wait for these secondary operations.",
+      "question": "Which communication arrangement best matches the requirements?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Copy all secondary workflows into the registration request handler."
+        },
+        {
+          "id": "B",
+          "text": "Call each secondary component synchronously before responding to the student."
+        },
+        {
+          "id": "C",
+          "text": "Publish a registration event for asynchronous subscribers."
+        },
+        {
+          "id": "D",
+          "text": "Have each secondary component update the registration component's internal tables."
+        }
+      ],
+      "correct_option_id": "C",
+      "reference_rationale": "Event publication decouples the core registration path from independent downstream reactions.",
+      "expected_tradeoff": "Event propagation is asynchronous; subscribers must account for missed or duplicate delivery.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T2-01",
+      "form": "T2",
+      "phase": "independent",
+      "matched_pair": 2,
+      "topic_id": "T01",
+      "topic": "Architecture selection",
+      "learning_objective": "Select an architecture given team, release, scaling and operating constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "An insurance platform has independent claims, policy and customer-service teams, each releasing on its own schedule. Claims workload spikes independently, and the company already has deployment automation and centralized tracing.",
+      "question": "Which design best supports the teams' autonomy and uneven load?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Split the system by arbitrary technical classes while sharing all data directly."
+        },
+        {
+          "id": "B",
+          "text": "Retain one deployable process with all teams required to release simultaneously."
+        },
+        {
+          "id": "C",
+          "text": "Deploy services around business capabilities through documented interfaces."
+        },
+        {
+          "id": "D",
+          "text": "Duplicate the full application and database for each functional team."
+        }
+      ],
+      "correct_option_id": "C",
+      "reference_rationale": "Business-capability services allow independent releases and claims scaling with established operational support.",
+      "expected_tradeoff": "Distributed communication, data ownership and deployment management introduce cost.",
+      "source_refs": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T2-02",
+      "form": "T2",
+      "phase": "independent",
+      "matched_pair": 2,
+      "topic_id": "T02",
+      "topic": "Performance and scalability",
+      "learning_objective": "Match a measured bottleneck or demand pattern to an architectural tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A photo-print service receives thousands of image-conversion requests in a short burst. Customers can be told immediately that the order was accepted; completed conversions can arrive later.",
+      "question": "Which design best keeps acceptance responsive and protects conversion capacity?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Place conversion jobs on a durable queue consumed by a controlled pool of workers."
+        },
+        {
+          "id": "B",
+          "text": "Perform every conversion synchronously before acknowledging the order."
+        },
+        {
+          "id": "C",
+          "text": "Increase HTTP timeouts and let all requests compete for the same saturated workers."
+        },
+        {
+          "id": "D",
+          "text": "Add a cache of unrelated site pages while continuing synchronous conversion."
+        }
+      ],
+      "correct_option_id": "A",
+      "reference_rationale": "A durable queue absorbs bursts and decouples request acknowledgement from heavy processing.",
+      "expected_tradeoff": "Jobs have variable waiting time; monitoring and retry/deduplication policies are needed.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T2-03",
+      "form": "T2",
+      "phase": "independent",
+      "matched_pair": 2,
+      "topic_id": "T03",
+      "topic": "Reliability and resilience",
+      "learning_objective": "Identify a failure mechanism and choose an isolation or recovery tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A university portal uses the same limited connection pool for transcript retrieval and an intensive search feature. Search surges prevent students from downloading already available transcripts.",
+      "question": "Which design best prevents the search workload from exhausting resources needed by transcripts?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Assign every new search query higher priority than transcript retrieval."
+        },
+        {
+          "id": "B",
+          "text": "Make transcript retrieval wait until all search queries finish."
+        },
+        {
+          "id": "C",
+          "text": "Increase the shared connection pool but leave both workloads without limits."
+        },
+        {
+          "id": "D",
+          "text": "Give search and transcript retrieval separate resource pools with appropriate limits."
+        }
+      ],
+      "correct_option_id": "D",
+      "reference_rationale": "A bulkhead-style separation reserves resources and contains overload effects.",
+      "expected_tradeoff": "Reserved capacity and limits must be tuned to avoid waste or starvation.",
+      "source_refs": [
+        "S4",
+        "S5",
+        "S6"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T2-04",
+      "form": "T2",
+      "phase": "independent",
+      "matched_pair": 2,
+      "topic_id": "T04",
+      "topic": "Modifiability and modularity",
+      "learning_objective": "Contain a change using responsibility boundaries, stable interfaces or adapters.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A ticketing application supports multiple ticket-scanner vendors. A vendor changes its response schema, but the core ticket-validation rules should remain untouched.",
+      "question": "Which architecture best isolates vendor-specific changes?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Use vendor adapters that map external responses to a common ticket-validation interface."
+        },
+        {
+          "id": "B",
+          "text": "Duplicate the full ticket-validation workflow for each scanner vendor."
+        },
+        {
+          "id": "C",
+          "text": "Require the validation domain to store and publish every vendor schema unchanged."
+        },
+        {
+          "id": "D",
+          "text": "Make ticket-validation logic branch on every vendor's raw response structure."
+        }
+      ],
+      "correct_option_id": "A",
+      "reference_rationale": "Translation at the external boundary protects core logic from vendor schema changes.",
+      "expected_tradeoff": "Each adapter requires maintenance and tests to ensure mapping remains correct.",
+      "source_refs": [
+        "S2",
+        "S7"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T2-05",
+      "form": "T2",
+      "phase": "independent",
+      "matched_pair": 2,
+      "topic_id": "T05",
+      "topic": "Communication and consistency",
+      "learning_objective": "Choose interaction or consistency mechanisms under service boundary and delivery constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A train-ticket service reserves a seat and then requests payment from another service. If payment cannot be completed, the reservation should be reversed. The services cannot share an atomic transaction.",
+      "question": "Which coordination strategy best addresses incomplete workflows?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Report completion after the seat reservation regardless of the payment response."
+        },
+        {
+          "id": "B",
+          "text": "Leave the seat unavailable even if payment fails, without reconciliation."
+        },
+        {
+          "id": "C",
+          "text": "Use direct unrestricted writes to both service databases from the user interface."
+        },
+        {
+          "id": "D",
+          "text": "Track progress and perform a compensating seat release when payment fails."
+        }
+      ],
+      "correct_option_id": "D",
+      "reference_rationale": "A compensating workflow restores the intended business state after partial failure.",
+      "expected_tradeoff": "Compensation can fail too; recovery, monitoring and reconciliation are necessary.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T3-01",
+      "form": "T3",
+      "phase": "independent",
+      "matched_pair": 3,
+      "topic_id": "T01",
+      "topic": "Architecture selection",
+      "learning_objective": "Select an architecture given team, release, scaling and operating constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A community center needs a venue-booking and member-management system. Two developers support all functions with a common release schedule and no unusual demand. Its priority is maintainability with minimal infrastructure.",
+      "question": "Which architecture best matches the current operating context?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Replicate the full application for each feature owner."
+        },
+        {
+          "id": "B",
+          "text": "One application deployment with separately organized business modules."
+        },
+        {
+          "id": "C",
+          "text": "Use a distributed event pipeline as the only way to submit simple forms."
+        },
+        {
+          "id": "D",
+          "text": "An independent service and database for each small user action."
+        }
+      ],
+      "correct_option_id": "B",
+      "reference_rationale": "Modular single deployment satisfies limited operational resources and logical separation.",
+      "expected_tradeoff": "Functions cannot be independently released or scaled unless later separated.",
+      "source_refs": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T3-02",
+      "form": "T3",
+      "phase": "independent",
+      "matched_pair": 3,
+      "topic_id": "T02",
+      "topic": "Performance and scalability",
+      "learning_objective": "Match a measured bottleneck or demand pattern to an architectural tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A recipe website serves requests using stateless application servers. During a seasonal event the application CPUs are saturated, while the database and storage are well below their limits.",
+      "question": "Which solution directly addresses this measured constraint?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Increase the capacity of storage used for uploaded photographs."
+        },
+        {
+          "id": "B",
+          "text": "Shard the database even though its utilization is low."
+        },
+        {
+          "id": "C",
+          "text": "Place every interactive request in one serial processing queue."
+        },
+        {
+          "id": "D",
+          "text": "Scale application-server replicas behind a load balancer in response to load."
+        }
+      ],
+      "correct_option_id": "D",
+      "reference_rationale": "Adding stateless compute instances distributes CPU demand across available capacity.",
+      "expected_tradeoff": "Scaling controls, startup time and operating cost require management.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T3-03",
+      "form": "T3",
+      "phase": "independent",
+      "matched_pair": 3,
+      "topic_id": "T03",
+      "topic": "Reliability and resilience",
+      "learning_objective": "Identify a failure mechanism and choose an isolation or recovery tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "An employee-directory service has one application instance. Its database is replicated, but the service must continue operating if one application host crashes; user sessions are stored externally.",
+      "question": "Which design change best meets the availability objective?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Schedule frequent backups but retain a single serving instance."
+        },
+        {
+          "id": "B",
+          "text": "Run multiple application instances across failure domains and route requests to healthy ones."
+        },
+        {
+          "id": "C",
+          "text": "Create two identical endpoints on the same single host without failover."
+        },
+        {
+          "id": "D",
+          "text": "Increase the storage of the single existing host."
+        }
+      ],
+      "correct_option_id": "B",
+      "reference_rationale": "Removing the single application-host dependency supports continuity after a host failure.",
+      "expected_tradeoff": "Redundancy and health checking add cost and operational complexity.",
+      "source_refs": [
+        "S4",
+        "S5",
+        "S6"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T3-04",
+      "form": "T3",
+      "phase": "independent",
+      "matched_pair": 3,
+      "topic_id": "T04",
+      "topic": "Modifiability and modularity",
+      "learning_objective": "Contain a change using responsibility boundaries, stable interfaces or adapters.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A bookstore has return-policy calculations repeated in website checkout, service-desk tools and financial reports. Policy changes regularly create inconsistent results across these components.",
+      "question": "Which design most directly improves policy maintainability?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Place all return rules in database-access code without an interface."
+        },
+        {
+          "id": "B",
+          "text": "Store distinct copies of the policy in each component and update them separately."
+        },
+        {
+          "id": "C",
+          "text": "Provide a return-policy module with a stable contract used by all relevant components."
+        },
+        {
+          "id": "D",
+          "text": "Release the existing components more quickly without changing duplicated code."
+        }
+      ],
+      "correct_option_id": "C",
+      "reference_rationale": "Consolidating the policy localizes changes and helps consumers use consistent rules.",
+      "expected_tradeoff": "Changes to the policy interface may still require coordination.",
+      "source_refs": [
+        "S2",
+        "S7"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T3-05",
+      "form": "T3",
+      "phase": "independent",
+      "matched_pair": 3,
+      "topic_id": "T05",
+      "topic": "Communication and consistency",
+      "learning_objective": "Choose interaction or consistency mechanisms under service boundary and delivery constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A membership-payment consumer receives an event from a broker that can redeliver events after failure. Repeated delivery of the same payment event must not increment a membership balance twice.",
+      "question": "Which consumer design addresses this requirement?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Use a persistent unique event or transaction key and atomically avoid duplicate effects."
+        },
+        {
+          "id": "B",
+          "text": "Retry all balance updates without recording their previous results."
+        },
+        {
+          "id": "C",
+          "text": "Depend on event arrival time as proof that an event is new."
+        },
+        {
+          "id": "D",
+          "text": "Apply the balance increment whenever a delivery arrives."
+        }
+      ],
+      "correct_option_id": "A",
+      "reference_rationale": "An idempotency check tied to a stable key prevents repeated business effects on redelivery.",
+      "expected_tradeoff": "The system needs durable state, retention rules and concurrency-safe processing.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T4-01",
+      "form": "T4",
+      "phase": "independent",
+      "matched_pair": 4,
+      "topic_id": "T01",
+      "topic": "Architecture selection",
+      "learning_objective": "Select an architecture given team, release, scaling and operating constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A marketplace has separate buyer-account, catalog and fulfillment teams with different release cycles. Fulfillment traffic is highly variable. The organization has automated service deployment and tracing.",
+      "question": "Which design most directly enables independent changes and targeted scaling?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "One inseparable application release controlled jointly by every team."
+        },
+        {
+          "id": "B",
+          "text": "Separate full-system copies assigned to each team even when responsibilities overlap."
+        },
+        {
+          "id": "C",
+          "text": "Business-capability services with independent deployments and clear contracts."
+        },
+        {
+          "id": "D",
+          "text": "One service for each database column regardless of domain boundaries."
+        }
+      ],
+      "correct_option_id": "C",
+      "reference_rationale": "Domain services fit independent ownership and allow the high-load area to scale separately.",
+      "expected_tradeoff": "Distributed interfaces, monitoring and consistency increase engineering overhead.",
+      "source_refs": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T4-02",
+      "form": "T4",
+      "phase": "independent",
+      "matched_pair": 4,
+      "topic_id": "T02",
+      "topic": "Performance and scalability",
+      "learning_objective": "Match a measured bottleneck or demand pattern to an architectural tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A conference platform distributes large downloadable slide decks. Many attendees download the same static files, and origin bandwidth is the bottleneck. Files are versioned when updated.",
+      "question": "Which solution most directly lowers the repeated origin workload?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Force each file download to perform a fresh synchronous database query."
+        },
+        {
+          "id": "B",
+          "text": "Use a content delivery network to cache versioned static slide decks."
+        },
+        {
+          "id": "C",
+          "text": "Increase only the CPU capacity of identity servers."
+        },
+        {
+          "id": "D",
+          "text": "Add an application forwarding service that always sends downloads to the origin."
+        }
+      ],
+      "correct_option_id": "B",
+      "reference_rationale": "Static versioned files are cacheable close to consumers, reducing origin requests and transfer time.",
+      "expected_tradeoff": "Authorization and cache lifecycle need care for restricted or updated material.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T4-03",
+      "form": "T4",
+      "phase": "independent",
+      "matched_pair": 4,
+      "topic_id": "T03",
+      "topic": "Reliability and resilience",
+      "learning_objective": "Identify a failure mechanism and choose an isolation or recovery tactic.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A map interface adds optional live traffic estimates. When the traffic-estimate service is unhealthy, its calls block users from opening the basic map. The basic map must remain available.",
+      "question": "Which design best limits the impact of the traffic-service failure?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Require unlimited traffic retries before showing the map."
+        },
+        {
+          "id": "B",
+          "text": "Bound the traffic calls with timeouts and a circuit breaker, displaying the map without estimates when needed."
+        },
+        {
+          "id": "C",
+          "text": "Route all basic-map access through the traffic-estimate service."
+        },
+        {
+          "id": "D",
+          "text": "Increase waiting threads indefinitely with no fallback."
+        }
+      ],
+      "correct_option_id": "B",
+      "reference_rationale": "The optional dependency is bounded and the main service degrades gracefully rather than becoming unavailable.",
+      "expected_tradeoff": "Traffic estimates may be missing until the dependency recovers.",
+      "source_refs": [
+        "S4",
+        "S5",
+        "S6"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T4-04",
+      "form": "T4",
+      "phase": "independent",
+      "matched_pair": 4,
+      "topic_id": "T04",
+      "topic": "Modifiability and modularity",
+      "learning_objective": "Contain a change using responsibility boundaries, stable interfaces or adapters.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A hospital scheduling system needs to export appointment information into new reporting formats. The scheduling rules should not be modified each time an export format is introduced.",
+      "question": "Which design contains export changes most effectively?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Expose a stable export contract and implement format-specific adapters around it."
+        },
+        {
+          "id": "B",
+          "text": "Make the scheduling domain use each external format as its own internal representation."
+        },
+        {
+          "id": "C",
+          "text": "Duplicate all of scheduling for each reporting format."
+        },
+        {
+          "id": "D",
+          "text": "Place export-format logic throughout appointment scheduling rules."
+        }
+      ],
+      "correct_option_id": "A",
+      "reference_rationale": "Format adapters isolate presentation changes from core scheduling policy.",
+      "expected_tradeoff": "Adapters and the export interface require versioning and compatibility checks.",
+      "source_refs": [
+        "S2",
+        "S7"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    },
+    {
+      "id": "T4-05",
+      "form": "T4",
+      "phase": "independent",
+      "matched_pair": 4,
+      "topic_id": "T05",
+      "topic": "Communication and consistency",
+      "learning_objective": "Choose interaction or consistency mechanisms under service boundary and delivery constraints.",
+      "intended_level": "Apply / Analyze / Evaluate",
+      "intended_difficulty": "Intermediate (proposed; not calibrated)",
+      "scenario": "A vehicle-maintenance system records a completed service appointment. Billing notifications, maintenance analytics and customer feedback can update independently and additional receivers may be added later.",
+      "question": "Which communication style best supports these requirements?",
+      "reasoning_instruction": "Select the best answer. In 1-3 sentences, justify your choice using the stated constraints and mention one relevant trade-off or limitation.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Publish a ServiceCompleted event and let independent subscribers respond."
+        },
+        {
+          "id": "B",
+          "text": "Grant all receivers direct mutable access to the appointment component's tables."
+        },
+        {
+          "id": "C",
+          "text": "Make the appointment handler await every downstream receiver in a fixed sequence."
+        },
+        {
+          "id": "D",
+          "text": "Place all receiver-specific actions in the appointment user interface."
+        }
+      ],
+      "correct_option_id": "A",
+      "reference_rationale": "An event lets independent receivers react without requiring changes to the producer for new subscribers.",
+      "expected_tradeoff": "Delivery is asynchronous; reliability, duplicates and consistency across receivers must be managed.",
+      "source_refs": [
+        "S2",
+        "S4",
+        "S5"
+      ],
+      "review_status": "Draft - expert review pending; pilot pending"
+    }
+  ]
+}

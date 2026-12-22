@@ -5,10 +5,10 @@ import { humanMeans } from './analytics.js';
 
 export function datasets() {
   const fields = getSetting('demographic_fields').map((f) => f.key);
-  const crit = all('SELECT id, key FROM rubric_criteria ORDER BY sort_order, id');
+  const crit = all('SELECT id, key FROM rubric_criteria ORDER BY bank, sort_order, id');
 
   // display_name is deliberately excluded: exports carry the anonymous code only.
-  const participants = all(`SELECT p.code AS participant_code, p.condition_order, p.status, p.demographics, p.created_at,
+  const participants = all(`SELECT p.code AS participant_code, p.bank, p.condition_order, p.form_order, p.status, p.demographics, p.created_at,
                               p.started_at, p.completed_at, p.self_estimate, p.self_estimate_total, c.consent_version, c.agreed_at AS consented_at, c.withdrawn_at
                             FROM participants p LEFT JOIN consents c ON c.participant_id = p.id ORDER BY p.id`)
     .map(({ demographics, ...p }) => {
@@ -22,10 +22,10 @@ export function datasets() {
                        JOIN human_scores h ON h.assignment_id = a.id JOIN rubric_criteria c ON c.id = h.criterion_id
                        WHERE a.completed_at IS NOT NULL GROUP BY 1, 2, 3`)) perCrit.set(`${r.response_id}:${r.answer_kind}:${r.key}`, r.mean);
 
-  const responses = all(`SELECT r.id AS response_id, p.code AS participant_code, r.round, r.condition, r.phase, t.task_set, t.id AS task_id,
-                           t.title AS task_title, t.category AS task_category, t.answer_type, r.step,
-                           r.started_at, r.initial_answer, r.initial_submitted_at, r.ai_unlocked_at, r.eval_opened_at,
-                           r.final_answer, r.final_submitted_at, r.time_initial_ms, r.time_total_ms, r.attempts,
+  const responses = all(`SELECT r.id AS response_id, p.code AS participant_code, t.bank, r.round, r.condition, r.mode, r.phase, t.task_set, t.id AS task_id,
+                           t.external_id AS item_id, json_extract(t.meta, '$.topic_id') AS topic_id, t.title AS task_title, t.category AS task_category, t.answer_type, r.step,
+                           r.started_at, r.initial_answer, r.justification_initial, r.initial_submitted_at, r.ai_unlocked_at, r.eval_opened_at,
+                           r.ai_answer, r.auto_score_ai, r.ai_answer_final, r.auto_score_ai_final, r.final_answer, r.justification_final, r.final_submitted_at, r.time_initial_ms, r.time_total_ms, r.attempts,
                            r.answer_changed, r.edit_distance, r.ai_decision, r.mental_effort,
                            r.auto_score_initial, r.auto_score_final, r.confidence_initial, r.confidence_final, r.focus_losses,
                            t.ai_misleading, t.ai_planted_answer, (r.final_answer = t.ai_planted_answer) AS followed_planted_ai,
@@ -44,7 +44,7 @@ export function datasets() {
     });
 
   const ai_interactions = all(`SELECT i.id AS interaction_id, i.response_id, p.code AS participant_code, r.round, r.condition, r.task_id,
-                                 i.step, i.prompt, i.response_text, i.provider, i.model, i.requested_at, i.responded_at,
+                                 i.step, i.prompt, i.response_text, i.choice AS ai_choice, i.provider, i.model, i.requested_at, i.responded_at,
                                  i.latency_ms, i.input_tokens, i.output_tokens, i.stop_reason, i.error
                                FROM ai_interactions i JOIN responses r ON r.id = i.response_id
                                JOIN participants p ON p.id = r.participant_id ORDER BY i.id`);
@@ -62,8 +62,9 @@ export function datasets() {
                             JOIN rubric_criteria c ON c.id = h.criterion_id JOIN responses r ON r.id = a.response_id
                             JOIN participants p ON p.id = r.participant_id ORDER BY a.id, c.sort_order`);
 
-  const tasks = all(`SELECT id AS task_id, phase, task_set, category, ai_misleading, ai_planted_answer, title, answer_type, correct_answer, tolerance, time_limit_sec, sort_order, active
-                     FROM tasks ORDER BY phase DESC, sort_order, id`);
+  const tasks = all(`SELECT id AS task_id, bank, external_id AS item_id, json_extract(meta, '$.form') AS form, json_extract(meta, '$.topic_id') AS topic_id,
+                       json_extract(meta, '$.correct_option_id') AS correct_option_id, justify, phase, task_set, category, ai_misleading, ai_planted_answer, title, answer_type, correct_answer, tolerance, time_limit_sec, sort_order, active
+                     FROM tasks ORDER BY bank, phase DESC, sort_order, id`);
 
   return { participants, responses, ai_interactions, critical_evaluations, human_scores, tasks };
 }

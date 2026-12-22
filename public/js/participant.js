@@ -1,6 +1,6 @@
 // Participant journey. The server's /api/p/state decides the screen; this file only renders it.
-import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, tm, formData, logout } from './core.js';
-import { resultsView, drawResults } from './results.js';
+import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, tm, formData, logout } from './core.js?v=3';
+import { resultsView, drawResults } from './results.js?v=3';
 
 let root, timer, lastKey;
 const drafts = new Map(); // unsent answers survive re-renders (e.g. after an AI reply)
@@ -30,7 +30,7 @@ function progressInfo(s) {
   const done = (main.done || 0) + (final.done || 0);
   const label = s.screen === 'final_intro' ? 'All rounds complete'
     : s.screen === 'round_intro' ? (rounds === 1 ? 'Main tasks' : `Round ${round} of ${rounds}`)
-    : s.phase === 'final' ? `Final assessment · problem ${final.done + 1} of ${final.total}`
+    : s.phase === 'final' && !s.independent_check ? `Final assessment · problem ${final.done + 1} of ${final.total}`
     : rounds === 1 ? `Main tasks · problem ${rt.done + 1} of ${rt.total}` : `Round ${round} of ${rounds} · problem ${rt.done + 1} of ${rt.total}`;
   return { label, pct: Math.round((done / total) * 100) };
 }
@@ -137,7 +137,7 @@ bind.profile = () => ($('#profile').onsubmit = (e) => { e.preventDefault(); act(
 function instructions(s) {
   return html`<div class="card"><h1>Instructions</h1>
     <p class="pre">${s.general}</p>
-    <ul class="muted"><li>${s.rounds === 1 ? `${s.main_count} main problems` : `${s.rounds} rounds of ${Math.round(s.main_count / s.rounds)} problems each`}, then ${s.final_count} final problems on your own.</li>
+    <ul class="muted"><li>${s.rounds === 1 ? `${s.main_count} main problems` : `${s.rounds} rounds of ${Math.round(s.main_count / s.rounds)} problems each`}${s.final_count ? `, then ${s.final_count} final problems on your own` : ''}.</li>
       <li>${s.rounds === 1 ? 'Before you start, you will see how you will work on the problems.' : 'Each round explains how you will work in that round before it starts.'}</li>
       <li>Each problem is timed from when it appears. A suggested time is shown where one applies.</li>
       <li>Once you submit an answer you cannot go back to change it.</li>
@@ -152,7 +152,7 @@ function roundIntro(s) {
     ${rounds > 1 && html`<div class="stepper" aria-label="Rounds">${Array.from({ length: rounds }, (_, i) => html`<span class="${i + 1 < round ? 'done' : i + 1 === round ? 'now' : ''}">Round ${i + 1}</span>`)}<span>Final</span></div>`}
     <h1>${rounds === 1 ? 'Your tasks' : `Round ${round} of ${rounds}`}</h1>
     <div class="alert info" style="margin:1rem 0"><strong>How you will work in this round</strong><p class="pre" style="margin:.35rem 0 0">${s.condition_text}</p></div>
-    <p class="muted">${rt.total} problems${rounds === 1 ? '' : ' in this round'}.</p>
+    <p class="muted">${rt.total} problems${rounds === 1 ? '' : ' in this round'}${s.independent_count ? html`: ${rt.total - s.independent_count} as described above, then <strong>${s.independent_count} similar questions on your own, without AI</strong>` : ''}.</p>
     <button class="btn btn-primary" id="start-round">${rounds === 1 ? 'Start' : `Start round ${round}`}</button></div>`;
 }
 bind.round_intro = () => ($('#start-round').onclick = (e) => act(e.currentTarget, 'start-round'));
@@ -183,7 +183,11 @@ const STEP_LABEL = { initial: 'Your attempt', ai: 'AI assistance', evaluate: 'Cr
 
 function banner(s) {
   const { step } = s.response;
+  if (s.independent_check) return html`<div class="mode-banner mode-noai">⛔ Independent check: answer on your own. No AI assistance is available for these questions.</div>`;
   if (s.phase === 'final') return html`<div class="mode-banner mode-noai">⛔ Final assessment: work independently. No AI assistance is available.</div>`;
+  if (s.mode === 'ai_only') return html`<div class="mode-banner mode-ai">🤖 AI only: the AI has answered this problem. Submit its answer as it is, then say how sure you are that it is right.</div>`;
+  if (s.mode === 'hitl' && step === 'ai') return html`<div class="mode-banner mode-ai">🔁 Human in the loop: the AI has given a first answer and asked you questions. Answer them, give it feedback and ask it to revise, at least ${s.ai.followups.required} times, before you review its answer.</div>`;
+  if (s.mode === 'hitl' && step === 'final') return html`<div class="mode-banner mode-final">✓ Your decision: keep, correct or change the AI's answer, and justify your final choice.</div>`;
   if (step === 'initial') return html`<div class="mode-banner mode-independent">✎ Independent attempt: work on your own. The AI assistant is not available yet.</div>`;
   if (step === 'ai') return html`<div class="mode-banner mode-ai">✦ AI assistance: ask the assistant about this problem, then continue to evaluate its response.</div>`;
   if (step === 'evaluate') return html`<div class="mode-banner mode-eval">⚖ Critical evaluation: review the AI response carefully before giving your final answer.</div>`;
@@ -200,7 +204,9 @@ function stepper(s) {
     html`<span class="${j < i ? 'done' : j === i ? 'now' : ''}" ${j === i ? raw('aria-current="step"') : ''}>${j + 1}. ${STEP_LABEL[st]}</span>`)}</div>`;
 }
 
-function answerInput(t, key, prefill, label) {
+function answerInput(t, key, prefill, label, locked = false) {
+  if (locked) return html`<div class="field"><p class="section-label" style="margin-top:0">${label}</p><input type="hidden" name="answer" value="${prefill}">
+    <div class="choices">${t.options.map((o) => html`<label class="choice choice-lettered" style="${o === prefill ? '' : 'opacity:.45'}"><input type="radio" disabled ${o === prefill ? raw('checked') : ''}><span class="letter" aria-hidden="true">${'ABCDEFGH'[t.options.indexOf(o)]}</span><span>${o}</span></label>`)}</div></div>`;
   const v = drafts.has(key) ? drafts.get(key) : prefill ?? '';
   const id = `ans-${key.replace(/\W/g, '-')}`;
   let input;
@@ -227,16 +233,37 @@ const confidenceScale = (key) => html`<fieldset class="field confidence" style="
   <div class="scale scale-11">${[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((n) => html`<label class="choice"><input type="radio" name="confidence" value="${n}" ${drafts.get(`${key}:conf`) === String(n) ? raw('checked') : ''} data-draft="${key}:conf"><span>${n}%</span></label>`)}</div>
   <div class="scale-labels"><span>Just guessing</span><span>Completely sure</span></div></fieldset>`;
 
+// Short written justification for items that ask for it (scored by blinded reviewers).
+const justifyInput = (s, key, prefill) => s.ask_justification ? html`<div class="field"><label for="j-${key.replace(/\W/g, '-')}">Justify your choice <span class="hint">1–3 sentences: why, using the scenario's constraints, and one trade-off or limitation</span></label>
+  <textarea id="j-${key.replace(/\W/g, '-')}" name="justification" rows="3" maxlength="3000" data-draft="${key}:just">${drafts.get(`${key}:just`) ?? prefill ?? ''}</textarea></div>` : '';
+
 const ta = (name, label, key, hint = '') => html`<div class="field"><label for="ev-${name}">${label} ${hint && html`<span class="hint">${hint}</span>`}</label>
   <textarea id="ev-${name}" name="${name}" rows="3" data-draft="${key}:${name}">${drafts.get(`${key}:${name}`) ?? ''}</textarea></div>`;
+
+// The AI's automatic answer (AI only / human in the loop): its chosen option, as the AI stated it.
+const opt = (s, a) => html`option ${'ABCDEFGH'[s.task.options.indexOf(a)]}: ${a}`;
+const aiAnswerBox = (s) => html`<div class="alert info" style="margin-bottom:1rem"><strong>${s.mode === 'hitl' ? 'The AI\'s current answer' : 'The AI\'s answer'}:</strong> ${s.ai.answer
+  ? opt(s, s.ai.answer) : 'see its reply in the AI panel (it did not name a single option)'}
+  ${s.mode === 'hitl' && s.ai.first_answer && s.ai.answer !== s.ai.first_answer && html`<div class="small muted" style="margin-top:.3rem">Revised after your feedback. Its first answer was ${opt(s, s.ai.first_answer)}.</div>`}</div>`;
 
 function workArea(s) {
   const { task: t, response: r } = s;
   const k = `${r.id}`;
-  const initial = r.initial_answer != null && html`<p class="section-label">Your initial answer (submitted)</p><div class="readonly-answer">${r.initial_answer}</div>`;
+  if (s.ai.pending) {
+    const failed = s.ai.chat.some((c) => c.step === 'auto' && c.error);
+    return html`<div class="alert ${failed ? 'bad' : 'info'}">${failed ? 'The AI could not answer this problem. Please try again; if it keeps failing, tell the researcher.' : 'The AI is answering this problem…'}</div>
+      <button class="btn btn-primary" id="ai-retry" style="margin-top:1rem">${failed ? 'Try again' : 'Refresh'}</button>`;
+  }
+  if (s.mode === 'hitl' && r.step === 'ai') {
+    const f = s.ai.followups, ready = f.done >= f.required;
+    return html`${aiAnswerBox(s)}<p>Work with the AI${window.innerWidth > 960 ? ' on the right' : ' below'}: answer its questions, tell it what it missed, and ask it to revise. For example <em>the team is small, so operating cost matters most, please revise</em>, <em>that ignores the latency requirement</em>, <em>why not option B?</em></p>
+      <div class="row" style="margin-top:1rem;align-items:center"><span class="badge ${ready ? 'good' : 'warn'}">Feedback rounds: ${f.done} / ${f.required}</span>
+        <button class="btn btn-primary" id="to-eval" ${ready ? '' : raw('disabled')}>Continue to review the AI's answer</button></div>`;
+  }
+  const initial = r.initial_answer != null && html`<p class="section-label">Your initial answer (submitted)</p><div class="readonly-answer">${r.initial_answer}${r.initial_justification && html`<div class="small muted" style="margin-top:.4rem">${r.initial_justification}</div>`}</div>`;
   switch (r.step) {
     case 'initial':
-      return html`<form id="f-initial">${answerInput(t, `${k}:initial`, '', 'Your independent answer')}
+      return html`<form id="f-initial">${answerInput(t, `${k}:initial`, '', 'Your independent answer')}${justifyInput(s, `${k}:initial`)}
         ${s.ask_confidence && confidenceScale(`${k}:initial`)}
         <button class="btn btn-primary" type="submit">Submit initial answer</button></form>`;
     case 'ai':
@@ -255,8 +282,11 @@ function workArea(s) {
           ${ta('justification', 'Explain why you accepted or changed the suggested solution.', `${k}:eval`)}
           <button class="btn btn-primary" type="submit">Submit evaluation</button></form>`;
     case 'final':
-      return html`${initial}<form id="f-final" style="margin-top:${initial ? '1rem' : '0'}">
-        ${answerInput(t, `${k}:final`, r.initial_answer, s.phase === 'final' ? 'Your answer' : r.initial_answer != null ? 'Your final answer (edit your initial answer if you wish)' : 'Your answer')}
+      return html`${initial}${['ai_only', 'hitl'].includes(s.mode) && aiAnswerBox(s)}<form id="f-final" style="margin-top:${initial ? '1rem' : '0'}">
+        ${s.mode === 'ai_only' ? answerInput(t, `${k}:final`, s.ai.answer, s.ai.answer ? 'Answer to submit (the AI\'s answer, unchanged)' : 'Select the option the AI recommended', !!s.ai.answer)
+          : s.mode === 'hitl' ? answerInput(t, `${k}:final`, s.ai.answer, 'Your final answer (keep or change the AI\'s choice)')
+          : answerInput(t, `${k}:final`, r.initial_answer, s.phase === 'final' ? 'Your answer' : r.initial_answer != null ? 'Your final answer (edit your initial answer if you wish)' : 'Your answer')}
+        ${justifyInput(s, `${k}:final`, r.initial_justification)}
         ${s.ask_ai_decision && radios('ai_decision', 'How did you use the AI suggestion in your final answer?', { accept: 'Accepted it', modify: 'Modified it', reject: 'Rejected it' }, `${k}:final`)}
         ${s.ask_confidence && confidenceScale(`${k}:final`)}
         ${s.ask_mental_effort && effortScale(`${k}:final`)}
@@ -274,9 +304,9 @@ function aiPanel(s) {
         ${c.error ? html`<div class="msg err">The assistant could not respond. Please try again.</div>` : html`<div class="msg ai">${c.response_text}<time>${tm(c.responded_at)}</time></div>`}`)}
     </div>
     ${s.ai.available ? html`<form class="ai-input" id="f-ai"><label class="sr-only" for="prompt">Message the AI assistant</label>
-        <textarea id="prompt" name="prompt" placeholder="Ask the AI assistant…" maxlength="4000" data-draft="${s.response.id}:prompt">${drafts.get(`${s.response.id}:prompt`) ?? ''}</textarea>
+        <textarea id="prompt" name="prompt" placeholder="${s.mode === 'hitl' ? 'Answer the AI\'s questions, give feedback, or ask it to revise…' : 'Ask the AI assistant…'}" maxlength="4000" data-draft="${s.response.id}:prompt">${drafts.get(`${s.response.id}:prompt`) ?? ''}</textarea>
         <div class="row between"><span class="small muted">Ctrl/⌘ + Enter to send</span><button class="btn btn-accent btn-sm" type="submit">Send</button></div></form>`
-      : html`<div class="ai-locked">The AI assistant is closed for this step.</div>`}
+      : html`<div class="ai-locked">${s.mode === 'ai_only' ? 'In this round you cannot question the AI: its answer is used as it is.' : 'The AI assistant is closed for this step.'}</div>`}
   </aside>`;
 }
 
@@ -315,22 +345,24 @@ bind.task = (s) => {
   const fi = $('#f-initial');
   if (fi) fi.onsubmit = async (e) => {
     e.preventDefault();
-    const { answer, confidence } = formData(fi);
+    const { answer, confidence, justification } = formData(fi);
     if (!answer?.trim()) return toast('Please enter an answer before submitting.', 'bad');
+    if (s.ask_justification && (justification || '').trim().length < 10) return toast('Please justify your choice and mention one trade-off.', 'bad');
     if (s.ask_confidence && confidence == null) return toast('Please say how sure you are of your answer.', 'bad');
     if (await confirmBox('Submit your initial answer?', 'Your initial answer is final once submitted and cannot be changed.', 'Submit'))
-      act(e.submitter, 'initial', { answer, confidence: confidence == null ? undefined : Number(confidence) });
+      act(e.submitter, 'initial', { answer, justification, confidence: confidence == null ? undefined : Number(confidence) });
   };
   const ff = $('#f-final');
   if (ff) ff.onsubmit = async (e) => {
     e.preventDefault();
     const d = formData(ff);
     if (!d.answer?.trim()) return toast('Please enter an answer before submitting.', 'bad');
+    if (s.ask_justification && (d.justification || '').trim().length < 10) return toast('Please justify your choice and mention one trade-off.', 'bad');
     if (s.ask_confidence && d.confidence == null) return toast('Please say how sure you are of your answer.', 'bad');
     if (s.ask_mental_effort && !d.mental_effort) return toast('Please rate your mental effort (1–9).', 'bad');
     if (s.ask_ai_decision && !d.ai_decision) return toast('Please say how you used the AI suggestion.', 'bad');
     if (await confirmBox('Submit your answer?', 'You will move on to the next problem and cannot return to this one.', 'Submit'))
-      act(e.submitter, 'final', { answer: d.answer, mental_effort: d.mental_effort ? Number(d.mental_effort) : undefined, ai_decision: d.ai_decision,
+      act(e.submitter, 'final', { answer: d.answer, justification: d.justification, mental_effort: d.mental_effort ? Number(d.mental_effort) : undefined, ai_decision: d.ai_decision,
         confidence: d.confidence == null ? undefined : Number(d.confidence) });
   };
   document.onkeydown = (e) => {
@@ -342,6 +374,8 @@ bind.task = (s) => {
   };
   const fe = $('#f-eval');
   if (fe) fe.onsubmit = (e) => { e.preventDefault(); act(e.submitter, 'evaluation', formData(fe)); };
+  const rt = $('#ai-retry');
+  if (rt) rt.onclick = () => busy(rt, async () => render(await api('GET', '/api/p/state')));
   const te = $('#to-eval');
   if (te) te.onclick = () => act(te, 'to-evaluate');
 

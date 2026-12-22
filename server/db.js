@@ -183,6 +183,33 @@ addColumn('participants', 'self_estimate', 'INTEGER');         // end of study: 
 addColumn('participants', 'self_estimate_total', 'INTEGER');
 addColumn('participants', 'performance_interpretation', 'TEXT'); // immutable, evidence-bound completion narrative (JSON)
 addColumn('participants', 'performance_interpreted_at', 'TEXT');
+// Question banks: each participant is bound to the bank active when they started, so banks never mix.
+addColumn('tasks', 'bank', "TEXT NOT NULL DEFAULT 'sample'");
+addColumn('tasks', 'external_id', 'TEXT');                    // bank's own item id, e.g. M1-01
+addColumn('tasks', 'justify', 'INTEGER NOT NULL DEFAULT 0');   // choice + short written justification (human-scored reasoning)
+addColumn('tasks', 'meta', 'TEXT');                            // JSON scoring key/metadata: staff only, never sent to participants
+addColumn('responses', 'justification_initial', 'TEXT');
+addColumn('responses', 'justification_final', 'TEXT');
+addColumn('participants', 'bank', 'TEXT');                     // null = not started yet
+addColumn('participants', 'form_order', 'TEXT');               // JSON task-set per round, e.g. [3,1,4,2]; null = [1,2,3,4]
+addColumn('rubric_criteria', 'bank', "TEXT NOT NULL DEFAULT 'sample'");
+db.exec(`CREATE TABLE IF NOT EXISTS banks (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('draft','frozen')), -- frozen = expert review and pilot done
+  info TEXT,                                                -- JSON: design notes, sources
+  imported_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+INSERT OR IGNORE INTO banks (id, title, status) VALUES ('sample', 'Sample reasoning tasks (placeholders)', 'draft');`);
+// Participants who started before banks existed used the sample tasks: pin them there so they never switch mid-study.
+db.exec("UPDATE participants SET bank = 'sample' WHERE bank IS NULL AND started_at IS NOT NULL");
+addColumn('banks', 'design', "TEXT NOT NULL DEFAULT 'classic'"); // 'classic' (4 conditions) | 'hitl3' (human only / AI only / human-in-the-loop)
+addColumn('responses', 'mode', 'TEXT');                        // how this item was worked: solo, ai_free, attempt_ai, attempt_ai_review, ai_only, hitl
+addColumn('responses', 'ai_answer', 'TEXT');                   // option the AI chose in its automatic answer (ai_only / hitl)
+addColumn('responses', 'auto_score_ai', 'REAL');               // was the AI's own answer correct?
+addColumn('responses', 'ai_answer_final', 'TEXT');             // human in the loop: the AI's answer after the human's feedback (latest it stated)
+addColumn('responses', 'auto_score_ai_final', 'REAL');
+addColumn('ai_interactions', 'choice', 'TEXT');                // option this AI reply recommended ("Final answer: X"), when it named one
 
 export const now = () => new Date().toISOString();
 export const one = (sql, ...p) => db.prepare(sql).get(...p);
@@ -238,11 +265,19 @@ export const DEFAULT_SETTINGS = {
   cognitive_load_enabled: true,           // Paas 9-point mental-effort item after each task
   confidence_enabled: true,               // 0–100% confidence with every answer (judge–advisor paradigm)
   self_estimate_enabled: true,            // end-of-study estimate of own score (calibration)
+  // Human-in-the-loop design (banks with design 'hitl3'): 1 human only · 2 AI only · 3 human-in-the-loop.
+  hitl_condition_instructions: {
+    1: 'In this round, solve each problem entirely on your own. No AI assistance is available.',
+    2: 'In this round, the AI assistant receives each problem with all its details and gives its answer. You submit the AI\'s answer as it is, without changing it, and say how confident you are in it.',
+    3: 'In this round you work with the AI as the human in the loop. The AI receives each problem with all its details, gives a first answer and asks you questions to understand the problem better. Answer its questions, give it feedback and ask it to revise its answer, at least twice. The AI will revise its answer or explain why it keeps it. Then review the result with a short form and give your final answer: keep, correct or change it, and justify your choice.',
+  },
+  hitl_min_followups: 2,                  // feedback / revision rounds with the AI required in the human-in-the-loop condition before the review
   ai_style: 'answer',                     // 'answer' (gives solutions) | 'tutor' (hints and questions only, never the final answer)
   debrief_text: 'Debrief: on some questions in this study the AI assistant was deliberately set to give a wrong answer. This was done to study how people evaluate AI advice. It does not reflect on you. Please do not tell future participants. If you have questions, contact the research team.',
   record_ai_decision_conditions_2_3: true,// ask accept/modify/reject on final submit if AI was used
   study_design: 'within',                 // 'within': every participant does all 4 conditions (one per round, Latin square)
                                           // 'between': each participant is assigned ONE condition (balanced, or pre-assigned by admin)
+  active_bank: 'sample',                  // question bank new participants start on (change via Admin → Settings → Question banks)
   participant_access: 'name',             // 'name': join by typing a name | 'code': admin-issued anonymous ID + access key (no names stored)
   ai_provider: 'mock',                    // 'anthropic' | 'mock' (development only)
   ai_model: 'claude-opus-5-5',

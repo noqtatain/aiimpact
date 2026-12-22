@@ -1,9 +1,12 @@
 // Participant's personal results: headline tiles, plain-language findings, four simple charts, full table.
-import { html } from './core.js';
+import { html } from './core.js?v=3';
 
-const METHOD = { 1: 'On your own (no AI)', 2: 'AI available from the start', 3: 'Your attempt first, then AI', 4: 'Your attempt, AI, then critical evaluation' };
-const SHORT = { 1: 'No AI', 2: 'AI from start', 3: 'You first, then AI', 4: 'You, AI, then review' };
-const TINY = { 1: 'No AI', 2: 'AI at start', 3: 'You → AI', 4: 'You → AI → review' };
+// Labels by how a round was worked (mode); rounds from before modes existed map from the classic condition number.
+const modeOf = (r) => r.mode ?? { 1: 'solo', 2: 'ai_free', 3: 'attempt_ai', 4: 'attempt_ai_review' }[r.condition];
+const METHOD = { solo: 'On your own (no AI)', ai_free: 'AI available from the start', attempt_ai: 'Your attempt first, then AI', attempt_ai_review: 'Your attempt, AI, then critical evaluation',
+  ai_only: 'AI only: the AI\'s answer, unchanged', hitl: 'Human in the loop: you questioned and reviewed the AI' };
+const SHORT = { solo: 'No AI', ai_free: 'AI from start', attempt_ai: 'You first, then AI', attempt_ai_review: 'You, AI, then review', ai_only: 'AI only', hitl: 'You in the loop' };
+const TINY = { solo: 'No AI', ai_free: 'AI at start', attempt_ai: 'You → AI', attempt_ai_review: 'You → AI → review', ai_only: 'AI only', hitl: 'AI ⇄ you' };
 const COLOR = { 1: '#2a78d6', 2: '#eb6834', 3: '#1baf7a', 4: '#eda100', final: '#1c3664' };
 
 const pctOf = (r) => (r.auto_total ? Math.round((r.correct / r.auto_total) * 100) : null);
@@ -13,15 +16,16 @@ const pooled = (rs) => {
   const tot = rs.reduce((a, r) => a + r.auto_total, 0);
   return tot ? Math.round((rs.reduce((a, r) => a + r.correct, 0) / tot) * 100) : null;
 };
-const PHRASE = { 1: 'no AI', 2: 'AI from the start', 3: 'your attempt first, then AI', 4: 'your attempt, AI, then review' };
-const roundName = (r) => `Round ${r.round} (${PHRASE[r.condition]})`;
+const PHRASE = { solo: 'no AI', ai_free: 'AI from the start', attempt_ai: 'your attempt first, then AI', attempt_ai_review: 'your attempt, AI, then review',
+  ai_only: 'AI only', hitl: 'you in the loop with the AI' };
+const roundName = (r) => `Round ${r.round} (${PHRASE[modeOf(r)]})`;
 const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 // One round → "Round 3 (method)"; several → "Rounds 1, 2 and 4".
 const roundsName = (rs) => (rs.length === 1 ? roundName(rs[0]) : `Rounds ${list(rs.map((r) => r.round))}`);
 
 function parts(R) {
   return [
-    ...R.rounds.map((r) => ({ ...r, key: r.condition, label: [`Round ${r.round}`, TINY[r.condition]], name: roundName(r), method: METHOD[r.condition] })),
+    ...R.rounds.map((r) => ({ ...r, key: r.condition, label: [`Round ${r.round}`, TINY[modeOf(r)]], name: roundName(r), method: METHOD[modeOf(r)] })),
     { ...R.final, key: 'final', label: ['Final set', 'No AI'], name: 'the final set', method: 'On your own (no AI), new questions' },
   ];
 }
@@ -119,7 +123,7 @@ export function resultsView(s) {
     <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
       ${tile(R.rounds.length === 1 ? 'Correct in the main tasks' : `Correct in the ${R.rounds.length} rounds`, pooled(rounds) == null ? '—' : `${pooled(rounds)}%`, `${rounds.reduce((a, r) => a + r.correct, 0)} of ${rounds.reduce((a, r) => a + r.auto_total, 0)} scored questions`)}
       ${tile('Final set (on your own)', pctOf(R.final) == null ? '—' : `${pctOf(R.final)}%`, `${R.final.correct} of ${R.final.auto_total} correct`)}
-      ${tile('Your best way of working', allSame ? 'All equal' : best ? SHORT[best.condition] : '—', allSame ? 'same score in every round' : best ? `${pctOf(best)}% in Round ${best.round}` : '')}
+      ${tile('Your best way of working', allSame ? 'All equal' : best ? SHORT[modeOf(best)] : '—', allSame ? 'same score in every round' : best ? `${pctOf(best)}% in Round ${best.round}` : '')}
       ${tile('Questions asked to the AI', R.rounds.reduce((a, r) => a + r.prompts, 0), `${shortTime(totalSec)} spent on problems in total`)}
     </div>
 
@@ -139,7 +143,7 @@ export function resultsView(s) {
       </ul>
     </section>
 
-    <div class="legend" style="margin:1.5rem 0 .5rem;justify-content:center">${[1, 2, 3, 4].map((c) => html`<span><i style="background:${COLOR[c]}"></i>${METHOD[c]}</span>`)}<span><i style="background:${COLOR.final}"></i>Final set</span></div>
+    <div class="legend" style="margin:1.5rem 0 .5rem;justify-content:center">${[...R.rounds].sort((x, y) => x.condition - y.condition).map((r) => html`<span><i style="background:${COLOR[r.condition]}"></i>${METHOD[modeOf(r)]}</span>`)}<span><i style="background:${COLOR.final}"></i>Final set</span></div>
     <div class="grid results-charts">
       ${chart('rc-acc', 'How accurate were you?', 'Percentage of scored questions you got right. Higher is better.')}
       ${chart('rc-time', 'How long did each problem take?', 'Average time per problem. Shorter is faster.')}

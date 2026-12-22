@@ -2,13 +2,18 @@
 // LLM output: every claim is traceable to the stored result metrics and no participant answer leaves the server.
 const pct = (correct, total) => (total ? Math.round((correct / total) * 100) : null);
 const fmt = (x) => (x == null ? '—' : `${x}%`);
-const method = {
-  1: 'working independently', 2: 'having AI available from the start',
-  3: 'attempting first and then using AI', 4: 'attempting, using AI, and critically reviewing it',
+// Keyed by mode (how the round was worked); rounds without a mode are classic and map from the condition number.
+const CLASSIC = { 1: 'solo', 2: 'ai_free', 3: 'attempt_ai', 4: 'attempt_ai_review' };
+const modeKey = (r) => r.mode ?? CLASSIC[r.condition];
+const METHOD = {
+  solo: 'working independently', ai_free: 'having AI available from the start',
+  attempt_ai: 'attempting first and then using AI', attempt_ai_review: 'attempting, using AI, and critically reviewing it',
+  ai_only: 'submitting the AI\'s answer unchanged', hitl: 'questioning and reviewing the AI\'s answer (human in the loop)',
 };
-const methodAr = {
-  1: 'العمل باستقلالية', 2: 'إتاحة الذكاء الاصطناعي منذ البداية',
-  3: 'المحاولة أولًا ثم استخدام الذكاء الاصطناعي', 4: 'المحاولة ثم استخدام الذكاء الاصطناعي ومراجعته نقديًا',
+const METHOD_AR = {
+  solo: 'العمل باستقلالية', ai_free: 'إتاحة الذكاء الاصطناعي منذ البداية',
+  attempt_ai: 'المحاولة أولًا ثم استخدام الذكاء الاصطناعي', attempt_ai_review: 'المحاولة ثم استخدام الذكاء الاصطناعي ومراجعته نقديًا',
+  ai_only: 'تسليم إجابة الذكاء الاصطناعي كما هي', hitl: 'مناقشة إجابة الذكاء الاصطناعي ومراجعتها (الإنسان ضمن الحلقة)',
 };
 
 const pooled = (rs) => {
@@ -48,8 +53,8 @@ export function participantInterpretation(R) {
 
   if (best) {
     const v = pct(best.correct, best.auto_total);
-    en.push(`Your performance was strongest when ${method[best.condition]} (${fmt(v)}, ${best.correct}/${best.auto_total}); this is a pattern within a small set of questions, not a ranking of ability.`);
-    ar.push(`كان أداؤك الأقوى عند ${methodAr[best.condition]} (${fmt(v)}، ${best.correct}/${best.auto_total})؛ وهذا نمط ضمن عدد محدود من الأسئلة وليس تصنيفًا لقدرتك.`);
+    en.push(`Your performance was strongest when ${METHOD[modeKey(best)]} (${fmt(v)}, ${best.correct}/${best.auto_total}); this is a pattern within a small set of questions, not a ranking of ability.`);
+    ar.push(`كان أداؤك الأقوى عند ${METHOD_AR[modeKey(best)]} (${fmt(v)}، ${best.correct}/${best.auto_total})؛ وهذا نمط ضمن عدد محدود من الأسئلة وليس تصنيفًا لقدرتك.`);
   }
 
   const revision = R.revisions || {};

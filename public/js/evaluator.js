@@ -1,5 +1,5 @@
 // Human evaluator: blind rubric scoring of assigned answers.
-import { api, html, raw, mount, $, busy, toast, LOGO, dt, logout } from './core.js';
+import { api, html, raw, mount, $, busy, toast, LOGO, dt, logout } from './core.js?v=3';
 
 let root, me;
 
@@ -50,7 +50,10 @@ async function scoring(id) {
         ${t.instructions && html`<p class="muted pre">${t.instructions}</p>`}
         ${t.options && html`<p class="small muted">Options: ${t.options.join(' · ')}</p>`}
         ${t.correct_answer && html`<p class="small"><strong>Reference answer:</strong> ${t.correct_answer}</p>`}
-        <p class="section-label">Answer to score</p><div class="readonly-answer">${a.answer || '(empty)'}</div>
+        ${t.reference_rationale && html`<p class="small"><strong>Reference rationale:</strong> ${t.reference_rationale}</p>`}
+        ${t.expected_tradeoff && html`<p class="small"><strong>Expected trade-off:</strong> ${t.expected_tradeoff}</p>`}
+        <p class="section-label">${a.justification != null ? 'Choice' : 'Answer to score'}</p><div class="readonly-answer">${a.answer || '(empty)'}</div>
+        ${a.justification != null && html`<p class="section-label">Justification to score <span class="hint">score the reasoning separately from whether the choice is keyed correct</span></p><div class="readonly-answer">${a.justification || '(empty)'}</div>`}
       </section>
       <section class="card"><form id="f-score">
         <h2>Rubric</h2><p class="muted small">Score each criterion from 0 to its maximum.</p>

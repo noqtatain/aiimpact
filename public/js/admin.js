@@ -1,8 +1,8 @@
 // Research administrator console.
 import { api, html, raw, mount, $, $$, busy, toast, dialog, confirmBox, LOGO, dt, pct, num, secs,
-  CONDITIONS, condBadge, statusBadge, STATUS, download, formData, logout } from './core.js';
+  CONDITIONS, condLabels, condBadge, statusBadge, STATUS, download, formData, logout } from './core.js?v=3';
 
-let root, me, charts = [];
+let root, me, charts = [], designs = {};
 const ICON = (d) => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
 const NAV = [
   ['overview', 'Overview', ICON('<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>')],
@@ -35,6 +35,7 @@ async function route() {
   const [, page = 'overview', id] = location.hash.match(/^#\/(\w+)(?:\/(\d+))?/) || [];
   show(page, html`<div class="skeleton" style="height:60px;margin-bottom:1rem"></div><div class="kpis">${[1, 2, 3, 4].map(() => html`<div class="skeleton"></div>`)}</div>`);
   try {
+    designs = Object.fromEntries((await api('GET', '/api/admin/banks')).banks.map((b) => [b.id, b.design]));
     const pages = { overview, participants: id ? participantDetail : participants, tasks, evaluation, settings, export: exportPage, audit };
     await (pages[page] || overview)(page, id);
   } catch (e) { show(page, html`<div class="alert bad">${e.message}</div>`); }
@@ -46,14 +47,19 @@ const CC = [COLORS.c1, COLORS.c2, COLORS.c3, COLORS.c4];
 let filters = {};
 
 async function overview(page) {
-  const [tasksList, s] = await Promise.all([api('GET', '/api/admin/tasks'), api('GET', '/api/admin/settings')]);
+  const [allTasks, s, B] = await Promise.all([api('GET', '/api/admin/tasks'), api('GET', '/api/admin/settings'), api('GET', '/api/admin/banks')]);
   const fields = s.settings.demographic_fields;
+  filters.bank ||= B.active;
+  const tasksList = allTasks.filter((t) => t.bank === filters.bank);
+  const activeBank = B.banks.find((b) => b.id === B.active);
   show(page, html`
     <div class="page-h"><div><h1>Research overview</h1><p>Live descriptive statistics from collected data only. Use the exports for inferential analysis.</p></div>
       <button class="btn btn-ghost btn-sm" id="refresh">Refresh</button></div>
     ${s.settings.ai_provider === 'mock' && html`<div class="alert warn" style="margin-bottom:1rem"><strong>Development mode:</strong> the AI assistant is using the <em>mock</em> provider, which returns placeholder text. Switch to a real provider in <a href="#/settings">Settings</a> before collecting study data.</div>`}
+    ${activeBank?.status === 'draft' && activeBank.id !== 'sample' && html`<div class="alert warn" style="margin-bottom:1rem"><strong>Pilot mode:</strong> new participants are starting on the DRAFT bank “${activeBank.title}”. Its items are not yet expert-reviewed or piloted: treat this data as pilot data only. Change it in <a href="#/settings">Settings → Question banks</a>.</div>`}
     <form class="filters" id="filters" aria-label="Filters">
-      <div class="field"><label for="f-cond">Condition</label><select id="f-cond" name="condition"><option value="">All</option>${[1, 2, 3, 4].map((c) => html`<option value="${c}">C${c} · ${CONDITIONS[c]}</option>`)}</select></div>
+      <div class="field"><label for="f-bank">Question bank</label><select id="f-bank" name="bank">${B.banks.map((b) => html`<option value="${b.id}">${b.title}${b.id === B.active ? ' (active)' : ''}</option>`)}</select></div>
+      <div class="field"><label for="f-cond">Condition</label><select id="f-cond" name="condition"><option value="">All</option>${Object.entries(condLabels(designs[filters.bank])).map(([c, l]) => html`<option value="${c}">C${c} · ${l}</option>`)}</select></div>
       <div class="field"><label for="f-status">Status</label><select id="f-status" name="status"><option value="">All</option>${Object.entries(STATUS).map(([k, [l]]) => html`<option value="${k}">${l}</option>`)}</select></div>
       <div class="field"><label for="f-task">Task</label><select id="f-task" name="task_id"><option value="">All tasks</option>${tasksList.map((t) => html`<option value="${t.id}">${t.phase === 'final' ? '[Final] ' : ''}${t.title}</option>`)}</select></div>
       <div class="field"><label for="f-dk">Demographic</label><select id="f-dk" name="demo_key"><option value="">—</option>${fields.map((f) => html`<option value="${f.key}">${f.label}</option>`)}</select></div>
@@ -75,9 +81,9 @@ async function overview(page) {
     const a = await api('GET', `/api/admin/analytics?${new URLSearchParams(filters)}`);
     renderDash(a);
   };
-  form.onchange = (e) => { if (e.target.name === 'demo_key') { filters.demo_value = ''; fillDemo(); } load(); };
+  form.onchange = (e) => { if (e.target.name === 'bank') { filters = { bank: e.target.value }; return overview(page); } if (e.target.name === 'demo_key') { filters.demo_value = ''; fillDemo(); } load(); };
   form.elements.code.oninput = debounce(load, 350);
-  form.onreset = () => { filters = {}; setTimeout(() => { fillDemo(); load(); }); };
+  form.onreset = () => { filters = { bank: filters.bank }; setTimeout(() => { form.elements.bank.value = filters.bank; fillDemo(); load(); }); };
   $('#refresh').onclick = (e) => busy(e.currentTarget, load);
   await load();
 }
@@ -89,8 +95,9 @@ function renderDash(a) {
   charts.forEach((c) => c.destroy()); charts = [];
   const k = a.kpis, bc = a.by_condition;
   const metricSel = (id) => html`<select id="${id}" class="btn-sm" style="width:auto"><option value="auto">Auto-scored accuracy (%)</option><option value="human">Human rubric mean (0–4)</option></select>`;
+  const H3 = a.design === 'hitl3';
   mount($('#dash'), html`
-    ${summaryCard(a)}
+    ${H3 ? hitl3Card(a) : html`${hitlCard(a)}${summaryCard(a)}`}
     <h3 style="margin:1.5rem 0 .75rem">Detailed numbers</h3>
     <div class="kpis">
       ${kpi('Registered', k.registered, `${k.not_started} not started`)}
@@ -110,36 +117,40 @@ function renderDash(a) {
     <div class="card" style="margin-top:1rem">
       <div class="card-h"><h3>By experimental condition</h3><span class="small muted">Within-subjects: every participant completes one round per condition (order counterbalanced)</span></div>
       <div class="table-wrap"><table><thead><tr><th>Condition</th><th class="num">Participants with data</th><th class="num">Initial acc.</th><th class="num">Final acc.</th>
-        <th class="num">Initial human</th><th class="num">Final human</th><th class="num">Time/task</th><th class="num">Prompts/task</th><th class="num">AI used</th><th class="num">Mental effort</th><th class="num">Answer changed</th></tr></thead>
-        <tbody>${bc.map((c) => html`<tr><td>${condBadge(c.condition)}</td><td class="num">${c.participants}</td>
+        <th class="num">Initial human</th><th class="num">Final human</th><th class="num">Time/task</th><th class="num">Prompts/task</th><th class="num">AI used</th><th class="num">Mental effort</th><th class="num">Answer changed</th><th class="num">Confidence</th><th class="num" title="No-AI questions answered straight after this condition's round">Independent acc.</th><th class="num">Independent human</th></tr></thead>
+        <tbody>${bc.map((c) => html`<tr><td>${condBadge(c.condition, a.design)}</td><td class="num">${c.participants}</td>
           <td class="num">${pct(c.main_initial_accuracy)}</td><td class="num">${pct(c.main_final_accuracy)} <span class="muted small">(${c.main_final_accuracy.n})</span></td>
           <td class="num">${num(c.main_initial_human, 2)}</td><td class="num">${num(c.main_final_human, 2)}</td><td class="num">${secs(c.time_main_s)}</td>
-          <td class="num">${num(c.prompts_per_task, 1)}</td><td class="num">${pct(c.ai_use_rate)}</td><td class="num">${num(c.effort_main, 1)}</td><td class="num">${pct(c.changed_rate)}</td></tr>`)}
+          <td class="num">${num(c.prompts_per_task, 1)}</td><td class="num">${pct(c.ai_use_rate)}</td><td class="num">${num(c.effort_main, 1)}</td><td class="num">${pct(c.changed_rate)}</td>
+          <td class="num">${c.confidence_main.mean == null ? '—' : `${Math.round(c.confidence_main.mean)}%`}</td><td class="num">${pct(c.final_accuracy)} <span class="muted small">(${c.final_accuracy.n})</span></td><td class="num">${num(c.final_human, 2)}</td></tr>`)}
           <tr><td><span class="badge warn">Final assessment (no AI)</span></td><td class="num">—</td><td class="num">—</td><td class="num">${pct(k.final_accuracy)} <span class="muted small">(${k.final_accuracy.n})</span></td>
-          <td class="num">—</td><td class="num">${num(k.final_human, 2)}</td><td class="num">${secs(k.avg_task_time_final_s)}</td><td class="num">—</td><td class="num">—</td><td class="num">${num(k.final_effort, 1)}</td><td class="num">—</td></tr></tbody></table></div>
+          <td class="num">—</td><td class="num">${num(k.final_human, 2)}</td><td class="num">${secs(k.avg_task_time_final_s)}</td><td class="num">—</td><td class="num">—</td><td class="num">${num(k.final_effort, 1)}</td><td class="num">—</td><td class="num">${k.confidence_final.mean == null ? '—' : `${Math.round(k.confidence_final.mean)}%`}</td><td class="num">—</td><td class="num">—</td></tr></tbody></table></div>
     </div>
 
     <div class="grid grid-2" style="margin-top:1rem">
       ${chartCard('perf', 'Performance by condition', `Final answers in each condition's round · final assessment (no AI): ${pct(k.final_accuracy)}`, metricSel('perf-metric'))}
-      ${chartCard('byround', 'Performance by round position', 'Accuracy in the 1st–4th round regardless of condition (practice / fatigue check)')}
-      ${chartCard('initfinal', 'Initial vs final answer quality', 'Conditions with an independent attempt first (C3, C4)', metricSel('if-metric'))}
+      ${H3 && chartCard('loop', 'AI used directly vs negotiated with a human', 'Share of correct answers: C2 submits the AI\'s direct answer; in C3 the same AI answers first, then the human gives feedback and asks for revisions')}
+      ${H3 && chartCard('aiwrong', 'When the AI was right vs deliberately wrong', 'Accuracy on the same kind of items, by condition: does the human in the loop catch the AI\'s error?')}
+      ${chartCard('byround', 'Performance by round position', 'Accuracy in each round position regardless of condition (practice / fatigue check)')}
+      ${!H3 && chartCard('initfinal', 'Initial vs final answer quality', 'Conditions with an independent attempt first (C3, C4)', metricSel('if-metric'))}
       ${chartCard('time', 'Response time by condition', `Mean minutes per task · final assessment: ${secs(k.avg_task_time_final_s)}`)}
-      ${chartCard('prompts', 'AI usage: prompts per task', 'Mean prompts per main task, AI conditions')}
-      ${chartCard('decisions', 'AI suggestion decisions', 'Share of main tasks where AI was used')}
-      ${chartCard('critical', 'Critical evaluation responses (C4)', `${a.critical.n} evaluations · human mean (final answers) ${num(a.critical.human_final, 2)}`)}
+      ${!H3 && chartCard('prompts', 'AI usage: prompts per task', 'Mean prompts per main task, AI conditions')}
+      ${!H3 && chartCard('decisions', 'AI suggestion decisions', 'Share of main tasks where AI was used')}
+      ${chartCard('critical', `Critical review responses (C${a.review_condition})`, `${a.critical.n} evaluations · human mean (final answers) ${num(a.critical.human_final, 2)}`)}
     </div>
     <p class="small muted" style="margin-top:1rem">Generated ${dt(a.generated_at)}. Descriptive only; differences shown here are not tests of significance.</p>`);
 
-  drawSummary(a);
-  const L = ['C1', 'C2', 'C3', 'C4'];
+  if (!H3) drawSummary(a);
+  const L = a.conditions.map((c) => `C${c}`);
   const perf = () => {
     const human = $('#perf-metric').value === 'human';
     const v = (x) => (x.mean == null ? null : human ? x.mean : x.mean * 100);
     // Between-subjects: each group's main-task score next to its own final independent test (the spec's main vs final comparison).
-    if (a.summary.design === 'between' && !human) return drawBar('perf', L, [
-      { label: 'Main tasks', color: COLORS.c1, data: bc.map((c) => v(c.main_final_accuracy)), n: bc.map((c) => c.main_final_accuracy.n) },
-      { label: 'Final independent test (no AI)', color: COLORS.c2, data: bc.map((c) => v(c.final_accuracy)), n: bc.map((c) => c.final_accuracy.n) },
-    ], { max: 100, unit: '%' });
+    // Each condition's own tasks next to the independent no-AI work that followed it (per-round check, or the between-groups final test).
+    if (bc.some((c) => c.final_accuracy.n)) return drawBar('perf', L, [
+      { label: 'With the condition', color: COLORS.c1, data: bc.map((c) => v(human ? c.main_final_human : c.main_final_accuracy)), n: bc.map((c) => (human ? c.main_final_human : c.main_final_accuracy).n) },
+      { label: 'Independent afterwards (no AI)', color: COLORS.c2, data: bc.map((c) => v(human ? c.final_human : c.final_accuracy)), n: bc.map((c) => (human ? c.final_human : c.final_accuracy).n) },
+    ], { max: human ? 4 : 100, unit: human ? '' : '%' });
     drawBar('perf', L, [
       { label: human ? 'Human rubric mean' : 'Accuracy', color: CC, data: bc.map((c) => v(human ? c.main_final_human : c.main_final_accuracy)), n: bc.map((c) => (human ? c.main_final_human : c.main_final_accuracy).n) },
     ], { max: human ? 4 : 100, unit: human ? '' : '%', legend: false });
@@ -153,21 +164,33 @@ function renderDash(a) {
       { label: 'Final answer', color: COLORS.c1, data: sel.map((c) => v(human ? c.main_final_human : c.main_final_accuracy)), n: sel.map((c) => (human ? c.main_final_human : c.main_final_accuracy).n) },
     ], { max: human ? 4 : 100, unit: human ? '' : '%' });
   };
-  perf(); initFinal();
+  perf();
   $('#perf-metric').onchange = () => { destroyChart('perf'); perf(); };
-  $('#if-metric').onchange = () => { destroyChart('initfinal'); initFinal(); };
+  if (!H3) { initFinal(); $('#if-metric').onchange = () => { destroyChart('initfinal'); initFinal(); }; }
+  if (H3) {
+    const W = a.summary.hitl;
+    const N = W.negotiation, c2 = bc.find((c) => c.condition === 2)?.main_final_accuracy ?? { mean: null, n: 0 };
+    const bars = [c2, N.ai_direct, N.ai_after, N.human_final];
+    drawBar('loop', ['C2 · AI direct, used as is', 'C3 · AI first answer', 'C3 · AI after human feedback', 'C3 · human final answer'], [
+      { label: 'Correct', color: COLORS.c3, data: bars.map((x) => (x.mean == null ? null : x.mean * 100)), n: bars.map((x) => x.n) },
+    ], { max: 100, unit: '%', legend: false });
+    drawBar('aiwrong', L, [
+      { label: 'AI was right', color: COLORS.c3, data: W.ai_right.map((x) => (x.accuracy.mean == null ? null : x.accuracy.mean * 100)), n: W.ai_right.map((x) => x.accuracy.n) },
+      { label: 'AI was deliberately wrong', color: COLORS.reject, data: W.ai_wrong.map((x) => (x.accuracy.mean == null ? null : x.accuracy.mean * 100)), n: W.ai_wrong.map((x) => x.accuracy.n) },
+    ], { max: 100, unit: '%' });
+  }
   drawBar('time', L, [
     { label: 'Minutes per task', color: CC, data: bc.map((c) => (c.time_main_s.mean == null ? null : c.time_main_s.mean / 60)), n: bc.map((c) => c.time_main_s.n) },
   ], { unit: ' min', decimals: 1, legend: false });
-  drawBar('byround', ['1st', '2nd', '3rd', '4th'], [
+  drawBar('byround', ['1st', '2nd', '3rd', '4th'].slice(0, a.by_round.length), [
     { label: 'Accuracy', color: COLORS.navy, data: a.by_round.map((r) => (r.accuracy.mean == null ? null : r.accuracy.mean * 100)), n: a.by_round.map((r) => r.accuracy.n) },
   ], { max: 100, unit: '%', legend: false });
   const ai = bc.filter((c) => c.condition > 1);
-  drawBar('prompts', ['C2', 'C3', 'C4'], [
+  if (!H3) drawBar('prompts', ['C2', 'C3', 'C4'], [
     { label: 'Prompts per task', color: CC.slice(1), data: ai.map((c) => c.prompts_per_task.mean), n: ai.map((c) => c.prompts_per_task.n) },
   ], { decimals: 1, legend: false });
   const dTot = ai.map((c) => c.decisions.accept + c.decisions.modify + c.decisions.reject);
-  drawBar('decisions', ['C2', 'C3', 'C4'], ['accept', 'modify', 'reject'].map((d) => ({
+  if (!H3) drawBar('decisions', ['C2', 'C3', 'C4'], ['accept', 'modify', 'reject'].map((d) => ({
     label: d[0].toUpperCase() + d.slice(1), color: COLORS[d], n: dTot,
     data: ai.map((c, i) => (dTot[i] ? (c.decisions[d] / dTot[i]) * 100 : null)),
   })), { stacked: true, max: 100, unit: '%' });
@@ -240,7 +263,7 @@ async function participants(page) {
     mount($('#plist'), rows.length ? html`<div class="table-wrap" style="border:0"><table><thead><tr><th>Name</th><th>Research ID</th><th>${between ? 'Condition' : 'Condition order'}</th><th>Status</th><th class="num">Round</th><th class="num">Main tasks</th><th class="num">Final</th><th class="num">AI prompts</th><th>Joined</th><th></th></tr></thead><tbody>
       ${rows.map((p) => {
         const order = p.condition_order ? JSON.parse(p.condition_order) : null;
-        const condCell = order ? (order.length === 1 ? condBadge(order[0]) : html`<span class="mono small">${orderText(p.condition_order)}</span>`)
+        const condCell = order ? (order.length === 1 ? condBadge(order[0], designs[p.bank]) : html`<span class="mono small">${orderText(p.condition_order)}</span>`)
           : between && notStarted(p) ? html`<select data-cond="${p.id}" aria-label="Condition for ${p.code}" style="padding:.3rem .5rem;font-size:.85rem;width:auto"><option value="">Auto</option>${[1, 2, 3, 4].map((c) => html`<option value="${c}" ${p.condition === c ? raw('selected') : ''}>C${c} · ${CONDITIONS[c]}</option>`)}</select>`
           : html`<span class="muted">—</span>`;
         return html`<tr><td>${p.display_name ? html`<a href="#/participants/${p.id}">${p.display_name}</a>` : html`<span class="muted">—</span>`}</td><td class="mono"><a href="#/participants/${p.id}">${p.code}</a></td><td>${condCell}</td>
@@ -286,7 +309,7 @@ async function participantDetail(page, id) {
   const fmtScore = (x) => (x == null ? '—' : x === 1 ? html`<span class="badge good">Correct</span>` : html`<span class="badge bad">Incorrect</span>`);
   show(page, html`
     <div class="page-h"><div><a href="#/participants" class="small">← All participants</a><h1 style="margin-top:.25rem">${p.display_name || p.code}</h1>
-      <div class="row"><span class="badge mono">${p.code}</span>${statusBadge(p.status)}<span class="badge">Order: ${orderText(p.condition_order)}</span></div></div>
+      <div class="row"><span class="badge mono">${p.code}</span>${statusBadge(p.status)}<span class="badge">Order: ${orderText(p.condition_order)}</span>${p.form_order && html`<span class="badge">Task sets: ${JSON.parse(p.form_order).join(' → ')}</span>`}${p.bank && html`<span class="badge">Bank: ${p.bank}</span>`}</div></div>
       <div class="row">${!['completed', 'withdrawn'].includes(p.status) && html`<button class="btn btn-ghost" id="withdraw">Mark withdrawn</button>`}
         <button class="btn btn-danger" id="delete">Delete all data…</button></div></div>
     <div class="grid grid-2">
@@ -297,11 +320,11 @@ async function participantDetail(page, id) {
     </div>
     <h2 style="margin:1.5rem 0 .75rem">Task timeline</h2>
     <div class="timeline">${p.responses.length ? p.responses.map((r) => html`<div class="card">
-      <div class="card-h"><div>${r.phase === 'final' ? html`<span class="badge warn">Final assessment</span>` : html`<span class="badge blue">Round ${r.round}</span> ${condBadge(r.condition)}`} <strong>${r.title}</strong></div>
+      <div class="card-h"><div>${r.phase === 'final' ? (r.round ? html`<span class="badge warn">Round ${r.round} · independent check (no AI)</span> ${condBadge(r.condition, designs[p.bank])}` : html`<span class="badge warn">Final assessment</span>`) : html`<span class="badge blue">Round ${r.round}</span> ${condBadge(r.condition, designs[p.bank])}`} <strong>${r.title}</strong></div>
         <span class="small muted">Step: ${r.step} · attempts ${r.attempts} · total ${secs(r.time_total_ms == null ? null : r.time_total_ms / 1000)}${r.time_initial_ms != null ? ` · initial ${secs(r.time_initial_ms / 1000)}` : ''}</span></div>
       <div class="grid grid-2">
-        ${r.initial_answer != null && html`<div><p class="section-label" style="margin-top:0">Initial answer · ${dt(r.initial_submitted_at)} ${fmtScore(r.auto_score_initial)}</p><div class="readonly-answer">${r.initial_answer}</div></div>`}
-        <div><p class="section-label" style="margin-top:0">Final answer · ${dt(r.final_submitted_at)} ${fmtScore(r.auto_score_final)}</p><div class="readonly-answer">${r.final_answer ?? '(not yet submitted)'}</div>
+        ${r.initial_answer != null && html`<div><p class="section-label" style="margin-top:0">Initial answer · ${dt(r.initial_submitted_at)} ${fmtScore(r.auto_score_initial)}</p><div class="readonly-answer">${r.initial_answer}${r.justification_initial && html`<div class="small muted" style="margin-top:.4rem">${r.justification_initial}</div>`}</div></div>`}
+        <div><p class="section-label" style="margin-top:0">Final answer · ${dt(r.final_submitted_at)} ${fmtScore(r.auto_score_final)}</p><div class="readonly-answer">${r.final_answer ?? '(not yet submitted)'}${r.justification_final && html`<div class="small muted" style="margin-top:.4rem">${r.justification_final}</div>`}</div>
           <p class="small muted" style="margin-top:.4rem">${r.answer_changed != null ? `Changed from initial: ${r.answer_changed ? 'yes' : 'no'} (edit distance ${r.edit_distance ?? '—'}) · ` : ''}${r.ai_decision ? `AI decision: ${r.ai_decision} · ` : ''}${r.mental_effort ? `Mental effort: ${r.mental_effort}/9` : ''}</p></div>
       </div>
       ${r.ai.length > 0 && html`<details><summary>AI interactions (${r.ai.length})</summary><div class="stack" style="margin-top:.75rem">${r.ai.map((i) => html`<div class="small">
@@ -329,23 +352,28 @@ async function participantDetail(page, id) {
 const CATS = ['logical', 'analytical', 'critical', 'general', 'scenario'];
 const TYPES = { open: 'Open-ended (human evaluation)', choice: 'Multiple choice (auto-scored)', numeric: 'Numeric (auto-scored)', exact: 'Short exact text (auto-scored)' };
 
+let taskBank = null;
 async function tasks(page) {
-  const list = await api('GET', '/api/admin/tasks');
+  const [all, B] = await Promise.all([api('GET', '/api/admin/tasks'), api('GET', '/api/admin/banks')]);
+  taskBank ||= B.active;
+  const list = all.filter((t) => t.bank === taskBank);
   const table = (phase) => {
     const rows = list.filter((t) => t.phase === phase);
     return rows.length ? html`<div class="table-wrap"><table><thead><tr>${phase === 'main' && html`<th>Round set</th>`}<th class="num">#</th><th>Title</th><th>Category</th><th>Answer type</th><th>Scoring key</th><th>AI behaviour</th><th class="num">Responses</th><th>Status</th><th></th></tr></thead><tbody>
-      ${rows.map((t) => html`<tr>${phase === 'main' && html`<td><span class="badge">Set ${t.task_set}</span></td>`}<td class="num">${t.sort_order}</td><td>${t.title}</td><td><span class="badge blue">${t.category}</span></td><td class="small">${TYPES[t.answer_type]}</td>
+      ${rows.map((t) => html`<tr>${phase === 'main' && html`<td><span class="badge">Set ${t.task_set}</span></td>`}<td class="num">${t.sort_order}</td><td>${t.external_id && html`<span class="badge mono">${t.external_id}</span> `}${t.title}${phase === 'final' && t.task_set && html` <span class="badge">after round set ${t.task_set}</span>`}${t.justify ? html` <span class="badge blue" title="Choice + written justification (human-scored)">+ justification</span>` : ''}</td><td><span class="badge blue">${t.category}</span></td><td class="small">${TYPES[t.answer_type]}</td>
         <td class="small mono">${t.correct_answer ?? '—'}${t.tolerance ? ` ±${t.tolerance}` : ''}</td><td>${t.phase === 'final' ? html`<span class="badge">No AI</span>` : t.ai_misleading ? html`<span class="badge warn" title="AI argues for: ${t.ai_planted_answer}">Misleading → ${t.ai_planted_answer}</span>` : html`<span class="badge good">Honest</span>`}</td><td class="num">${t.response_count}</td>
         <td>${t.active ? html`<span class="badge good">Active</span>` : html`<span class="badge">Inactive</span>`}</td>
         <td class="num"><button class="btn btn-ghost btn-sm" data-edit="${t.id}">Edit</button></td></tr>`)}</tbody></table></div>`
       : html`<div class="empty"><strong>No tasks yet</strong>Add a task to this phase.</div>`;
   };
   show(page, html`<div class="page-h"><div><h1>Tasks & question sets</h1><p>Main tasks form four round sets: round 1 uses set 1, round 2 set 2, and so on, while the condition order is counterbalanced across participants. Keep the sets parallel in difficulty. The final assessment is always completed without AI.</p></div>
-    <button class="btn btn-primary" id="new-task">New task</button></div>
+    <div class="row"><select id="task-bank" aria-label="Question bank" style="width:auto">${B.banks.map((b) => html`<option value="${b.id}" ${b.id === taskBank ? raw('selected') : ''}>${b.title}${b.id === B.active ? ' (active)' : ''}${b.status === 'draft' && b.id !== 'sample' ? ' · draft' : ''}</option>`)}</select>
+    <button class="btn btn-primary" id="new-task">New task</button></div></div>
     <div class="alert info" style="margin-bottom:1rem">Tasks marked [Sample] are placeholders for development. Replace them with your validated instruments before data collection. Once a task has responses, its content is locked to protect data integrity: deactivate it and create a new version instead.</div>
     <div class="card" style="margin-bottom:1rem"><div class="card-h"><h3>Main experimental tasks</h3></div>${table('main')}</div>
-    <div class="card"><div class="card-h"><h3>Final independent assessment (no AI)</h3></div>${table('final')}</div>`);
-  $('#new-task').onclick = () => taskForm();
+    <div class="card"><div class="card-h"><h3>Independent items (no AI)</h3><span class="small muted">Items with a round set are answered straight after that set's round; items without one form the final assessment.</span></div>${table('final')}</div>`);
+  $('#task-bank').onchange = (e) => { taskBank = e.target.value; route(); };
+  $('#new-task').onclick = () => taskForm({ bank: taskBank, phase: 'main', task_set: 1, category: 'logical', answer_type: 'open', active: 1, sort_order: 0 });
   $$('[data-edit]').forEach((b) => (b.onclick = () => taskForm(list.find((t) => t.id === Number(b.dataset.edit)))));
 }
 
@@ -355,13 +383,15 @@ function taskForm(t = { phase: 'main', task_set: 1, category: 'logical', answer_
   dialog(t.id ? 'Edit task' : 'New task', html`<form id="f-task">
     <div class="grid grid-2" style="gap:.75rem">
       <div class="field"><label for="t-phase">Phase</label>${sel('phase', { main: 'Main task', final: 'Final assessment (no AI)' }, t.phase)}</div>
-      <div class="field" data-phase="main"><label for="t-task_set">Round set</label>${sel('task_set', { 1: 'Set 1 (round 1)', 2: 'Set 2 (round 2)', 3: 'Set 3 (round 3)', 4: 'Set 4 (round 4)' }, String(t.task_set ?? 1))}</div>
+      <div class="field"><label for="t-task_set">Round set <span class="hint">independent items: optional, answered after that set</span></label>${sel('task_set', { '': 'None (final assessment)', 1: 'Set 1', 2: 'Set 2', 3: 'Set 3', 4: 'Set 4' }, String(t.task_set ?? ''))}</div>
       <div class="field"><label for="t-category">Category</label>${sel('category', Object.fromEntries(CATS.map((c) => [c, c[0].toUpperCase() + c.slice(1)])), t.category)}</div></div>
     <div class="field"><label for="t-title">Title</label><input id="t-title" name="title" type="text" value="${t.title || ''}" required></div>
     <div class="field"><label for="t-desc">Problem description</label><textarea id="t-desc" name="description" rows="5">${t.description || ''}</textarea></div>
     <div class="field"><label for="t-ins">Instructions <span class="hint">optional</span></label><textarea id="t-ins" name="instructions" rows="3">${t.instructions || ''}</textarea></div>
     <div class="field"><label for="t-answer_type">Answer format</label>${sel('answer_type', TYPES, t.answer_type)}</div>
     <div class="field" data-for="choice"><label for="t-opts">Options <span class="hint">one per line</span></label><textarea id="t-opts" name="options" rows="4">${opts}</textarea></div>
+    <input type="hidden" name="bank" value="${t.bank || 'sample'}">
+    <label class="check" data-for="choice numeric exact" style="margin-bottom:1rem"><input type="checkbox" name="justify" ${t.justify ? raw('checked') : ''}> Ask for a short written justification and trade-off (scored by evaluators with this bank's rubric)</label>
     <div class="grid grid-2" style="gap:.75rem">
       <div class="field" data-for="choice numeric exact"><label for="t-correct">Correct answer <span class="hint">used for auto-scoring</span></label><input id="t-correct" name="correct_answer" type="text" value="${t.correct_answer ?? ''}"></div>
       <div class="field" data-for="numeric"><label for="t-tol">Tolerance (±)</label><input id="t-tol" name="tolerance" type="number" step="any" min="0" value="${t.tolerance ?? ''}"></div></div>
@@ -373,6 +403,7 @@ function taskForm(t = { phase: 'main', task_set: 1, category: 'logical', answer_
       <label class="check"><input type="checkbox" name="ai_misleading" ${t.ai_misleading ? raw('checked') : ''}> The AI deliberately argues for a wrong answer (overreliance test)</label>
       <div class="field" style="margin:.5rem 0 0"><label for="t-planted">Wrong answer the AI should give <span class="hint">usually the tempting intuitive answer; must match an option exactly</span></label>
         <input id="t-planted" name="ai_planted_answer" type="text" value="${t.ai_planted_answer ?? ''}"></div>
+      ${t.meta && JSON.parse(t.meta).misleading_advice_candidate && html`<p class="small" style="margin:.5rem 0 0">Bank candidate (not enabled): option ${JSON.parse(t.meta).misleading_advice_candidate.incorrect_option_id}. ${JSON.parse(t.meta).misleading_advice_candidate.description}</p>`}
       <p class="small muted" style="margin:.5rem 0 0">This is a deception manipulation: it needs ethics approval, and participants see the debrief text (Settings) at the end.</p>
     </fieldset>
     <label class="check"><input type="checkbox" name="active" ${t.active ? raw('checked') : ''}> Active (shown to new and in-progress participants)</label>
@@ -381,7 +412,7 @@ function taskForm(t = { phase: 'main', task_set: 1, category: 'logical', answer_
     { label: 'Cancel', value: false },
     { label: 'Save task', cls: 'btn-primary', onClick: async (d) => {
       const f = $('#f-task', d);
-      const body = { ...formData(f), active: f.elements.active.checked, ai_misleading: f.elements.ai_misleading.checked };
+      const body = { ...formData(f), active: f.elements.active.checked, ai_misleading: f.elements.ai_misleading.checked, justify: f.elements.justify.checked };
       await api(t.id ? 'PUT' : 'POST', t.id ? `/api/admin/tasks/${t.id}` : '/api/admin/tasks', body);
       toast('Task saved.'); route(); return true;
     } },
@@ -449,13 +480,14 @@ async function evaluation(page) {
 
 // ======================= Settings =======================
 async function settings(page) {
-  const { settings: s, ai_credentials_configured: keyOk, providers } = await api('GET', '/api/admin/settings');
+  const [{ settings: s, ai_credentials_configured: keyOk, providers }, B] = await Promise.all([api('GET', '/api/admin/settings'), api('GET', '/api/admin/banks')]);
   const ta = (k, label, rows = 4, hint = '') => html`<div class="field"><label for="s-${k}">${label} ${hint && html`<span class="hint">${hint}</span>`}</label><textarea id="s-${k}" data-k="${k}" rows="${rows}">${s[k]}</textarea></div>`;
   const inp = (k, label, type = 'text', hint = '') => html`<div class="field"><label for="s-${k}">${label} ${hint && html`<span class="hint">${hint}</span>`}</label><input id="s-${k}" data-k="${k}" type="${type}" value="${s[k]}"></div>`;
   const chk = (k, label) => html`<label class="check" style="margin-bottom:.75rem"><input type="checkbox" data-k="${k}" ${s[k] ? raw('checked') : ''}> ${label}</label>`;
   const selS = (k, label, opts) => html`<div class="field"><label for="s-${k}">${label}</label><select id="s-${k}" data-k="${k}">${Object.entries(opts).map(([v, l]) => html`<option value="${v}" ${s[k] === v ? raw('selected') : ''}>${l}</option>`)}</select></div>`;
   const section = (id, title, sub, body) => html`<form class="card" id="${id}" style="margin-bottom:1rem"><div class="card-h"><div><h3>${title}</h3><div class="small muted">${sub}</div></div><button class="btn btn-primary btn-sm" type="submit">Save</button></div>${body}</form>`;
   show(page, html`<div class="page-h"><div><h1>Study configuration</h1><p>Every protocol decision not fixed by the study design is configurable here. Changes are audit-logged.</p></div></div>
+    ${banksCard(B)}
     ${section('sec-ai', 'AI assistant', 'Provider, model and behaviour. API keys are never stored here.', html`
       <div class="alert ${keyOk ? 'info' : 'warn'}" style="margin-bottom:1rem">${keyOk ? raw('<strong>Server credentials detected.</strong> ') : raw('<strong>No API key in the server environment.</strong> ')}
         API keys are read only from the server environment (e.g. <span class="mono">ANTHROPIC_API_KEY</span>) and are never sent to browsers or saved in the database.</div>
@@ -489,6 +521,9 @@ async function settings(page) {
       ${ta('consent_text', 'Consent form', 8)}
       ${ta('instructions_general', 'General instructions', 3)}
       ${[1, 2, 3, 4].map((c) => html`<div class="field"><label for="s-ci-${c}">Condition ${c} instructions <span class="hint">shown at the start of the C${c} round</span></label><textarea id="s-ci-${c}" data-ci="${c}" rows="2">${s.condition_instructions[c]}</textarea></div>`)}
+      <p class="section-label">Human-in-the-loop banks (C1 human only · C2 AI only · C3 human-in-the-loop)</p>
+      ${[1, 2, 3].map((c) => html`<div class="field"><label for="s-hci-${c}">C${c} · ${condLabels('hitl3')[c]} instructions</label><textarea id="s-hci-${c}" data-hci="${c}" rows="3">${s.hitl_condition_instructions[c]}</textarea></div>`)}
+      ${inp('hitl_min_followups', 'Feedback / revision rounds with the AI required in C3 before the review', 'number', 'keep the C3 text in line with this number')}
       ${ta('final_intro', 'Final assessment introduction', 3)}
       ${ta('completion_message', 'Completion message', 2)}
       ${ta('debrief_text', 'Debrief (shown if the AI misled the participant on purpose)', 4)}
@@ -503,6 +538,7 @@ async function settings(page) {
       out[k] = el.type === 'checkbox' ? el.checked : typeof s[k] === 'number' ? Number(el.value) : el.value;
     }
     if ($('[data-ci]', form)) out.condition_instructions = Object.fromEntries($$('[data-ci]', form).map((el) => [el.dataset.ci, el.value]));
+    if ($('[data-hci]', form)) out.hitl_condition_instructions = Object.fromEntries($$('[data-hci]', form).map((el) => [el.dataset.hci, el.value]));
     if ($('#s-demo', form)) {
       try { out.demographic_fields = JSON.parse($('#s-demo').value); } catch { throw new Error('Demographic questions: invalid JSON.'); }
     }
@@ -513,6 +549,35 @@ async function settings(page) {
     const r = await api('POST', '/api/admin/ai/test');
     $('#ai-test-out').textContent = r.ok ? `✓ ${r.provider}/${r.model} replied in ${r.latency_ms} ms: “${r.text}”` : `✗ ${r.error}`;
   });
+  bindBanks(B);
+}
+
+// Question banks: each participant stays on the bank active when they started, so switching never mixes data.
+function banksCard(B) {
+  return html`<div class="card" style="margin-bottom:1rem"><div class="card-h"><div><h3>Question banks</h3>
+    <div class="small muted">New participants start on the active bank and keep it to the end. Existing data stays with its own bank; analytics show one bank at a time.</div></div></div>
+    <div class="table-wrap"><table><thead><tr><th>Bank</th><th>Status</th><th class="num">Experimental items</th><th class="num">Independent items</th><th class="num">Participants</th><th></th></tr></thead><tbody>
+    ${B.banks.map((b) => html`<tr><td><strong>${b.title}</strong> ${b.id === B.active && html`<span class="badge good">Active</span>`}<div class="small muted mono">${b.id}</div>
+        ${b.info?.status && html`<div class="small muted" style="max-width:46ch">${b.info.status}</div>`}</td>
+      <td>${b.status === 'frozen' ? html`<span class="badge good">Reviewed &amp; frozen</span>` : html`<span class="badge warn">Draft</span>`}</td>
+      <td class="num">${b.main_tasks}</td><td class="num">${b.independent_tasks}</td><td class="num">${b.participants}</td>
+      <td class="num" style="white-space:nowrap">${b.id !== B.active && html`<button class="btn btn-ghost btn-sm" data-activate="${b.id}">${b.status === 'draft' && b.id !== 'sample' ? 'Use for pilot…' : 'Activate'}</button>`}
+        ${b.status === 'draft' && b.id !== 'sample' && html` <button class="btn btn-ghost btn-sm" data-freeze="${b.id}">Mark reviewed…</button>`}</td></tr>`)}
+    </tbody></table></div>
+    <p class="small muted" style="margin:.75rem 0 0">A draft bank is not expert-reviewed or piloted. Use it only for pilot testing, then revise the items, and mark it reviewed (frozen) before the real study.</p></div>`;
+}
+function bindBanks(B) {
+  const typed = (title, body, word, label, url, payload) => dialog(title, html`<p>${body}</p>
+    <div class="field"><label for="typed">Type <strong>${word}</strong> to confirm</label><input id="typed" type="text" autocomplete="off"></div>`, [
+    { label: 'Cancel', value: false },
+    { label, cls: 'btn-primary', onClick: async (d) => { await api('POST', url, { ...payload, confirm: $('#typed', d).value.trim() }); toast('Saved.'); route(); return true; } },
+  ]);
+  $$('[data-activate]').forEach((b) => (b.onclick = () => {
+    const bank = B.banks.find((x) => x.id === b.dataset.activate);
+    if (bank.status === 'draft' && bank.id !== 'sample') return typed('Use a draft bank for pilot testing?', `“${bank.title}” has not been expert-reviewed or piloted. New participants will start on it; treat their data as pilot data only. People already in progress keep their current bank.`, 'PILOT', 'Use for pilot', '/api/admin/banks/active', { bank: bank.id });
+    busy(b, async () => { await api('POST', '/api/admin/banks/active', { bank: bank.id }); toast('Active bank changed.'); route(); });
+  }));
+  $$('[data-freeze]').forEach((b) => (b.onclick = () => typed('Mark this bank as reviewed and frozen?', 'Do this only after expert review and pilot testing are complete and weak items have been revised or removed. After this, the bank can be activated for the real study.', 'FREEZE', 'Mark reviewed', `/api/admin/banks/${encodeURIComponent(b.dataset.freeze)}/freeze`, {})));
 }
 
 // ======================= Export =======================
@@ -574,6 +639,85 @@ const vBadge = (v) => html`<span class="badge ${VERDICT[v][2]}" style="font-size
 const check = (x, what) => (x.verdict === 'insufficient'
   ? html`<p class="small muted">Needs at least 5 ${what} with a difference to judge. So far: ${x.better ?? x.fixed ?? 0} vs ${x.worse ?? x.broke ?? 0}.</p>`
   : html`<p class="small muted">Statistical check (exact sign test): ${pval(x.p)}. ${x.p < 0.05 ? 'Below 0.05, so unlikely to be chance.' : 'Not below 0.05, so this could be chance.'}</p>`);
+
+// Human in the loop: the conditions are increasing levels of human involvement with the same AI.
+const HITL = { 1: 'Human only', 2: 'AI from the start', 3: 'Human first, then AI', 4: 'Human first, AI, critical review' };
+const MORE = { helped: ['✅', 'Better with more human involvement', 'good'], hurt: ['⚠️', 'Worse with more human involvement', 'bad'], unclear: VERDICT.unclear, insufficient: VERDICT.insufficient };
+function hitlCard(a) {
+  const H = a.summary.hitl, bc = a.by_condition;
+  const line = (label, x, unit = 'acc') => html`<div class="row between" style="flex-wrap:wrap;gap:.25rem .5rem;font-size:.85rem;padding:.3rem 0;border-top:1px solid var(--border)">
+    <span>${label}</span><span style="white-space:nowrap">${x.n ? html`<span class="muted">${unit === 'acc' ? `${P100(x.mean_a)} → ${P100(x.mean_b)}` : `${num(x.mean_a == null ? null : x.mean_a * 4, 2)} → ${num(x.mean_b == null ? null : x.mean_b * 4, 2)}`} (n=${x.n})</span>` : html`<span class="muted">no paired data yet</span>`}
+    <span class="badge ${MORE[x.verdict][2]}" title="${pval(x.p)}">${MORE[x.verdict][0]} ${x.verdict === 'helped' ? 'better' : x.verdict === 'hurt' ? 'worse' : x.verdict === 'unclear' ? 'no clear difference' : 'not enough data'}</span></span></div>`;
+  const block = (title, sub, X) => html`<div class="kpi" style="box-shadow:none"><div class="label">${title}</div><div class="small muted" style="margin:.2rem 0 .5rem">${sub}</div>
+    ${line('Accuracy with the condition', X.accuracy)}${line('Reasoning quality (human, 0–4)', X.reasoning, 'h')}
+    ${line('Independent accuracy afterwards (no AI)', X.independent)}${line('Independent reasoning afterwards', X.independent_reasoning, 'h')}</div>`;
+  const ov = H.over_reliance;
+  return html`<div class="card" style="margin-bottom:1rem">
+    <div class="card-h"><div><h3>Human in the loop: how much does the human's role matter?</h3>
+      <div class="small muted">Bank: ${a.bank?.title ?? '—'}${a.bank?.status === 'draft' && a.bank.id !== 'sample' ? ' · DRAFT (pilot data only)' : ''}. Same AI, four levels of human involvement. Each comparison is within-person (exact sign test, p &lt; .05).</div></div></div>
+    <div class="row" style="flex-wrap:wrap;gap:.4rem;margin-bottom:1rem">${[1, 2, 3, 4].map((c) => html`<span class="badge"><span class="dot cond-${c}"></span>C${c} · ${HITL[c]}</span>`)}</div>
+    <div class="table-wrap" style="margin-bottom:1rem"><table><thead><tr><th>Level of human involvement</th><th class="num">Accuracy</th><th class="num">Reasoning (0–4)</th><th class="num">Independent after (no AI)</th><th class="num">Confidence</th><th class="num">Mental effort</th><th class="num">Time/task</th><th class="num">AI used</th><th class="num">Accepted AI as-is</th></tr></thead>
+      <tbody>${bc.map((c) => html`<tr><td>${condBadge(c.condition)}</td><td class="num">${pct(c.main_final_accuracy)}</td><td class="num">${num(c.main_final_human, 2)}</td>
+        <td class="num">${pct(c.final_accuracy)}</td><td class="num">${c.confidence_main.mean == null ? '—' : `${Math.round(c.confidence_main.mean)}%`}</td><td class="num">${num(c.effort_main, 1)}</td>
+        <td class="num">${secs(c.time_main_s)}</td><td class="num">${c.condition === 1 ? '—' : pct(c.ai_use_rate)}</td><td class="num">${c.condition === 1 ? '—' : pct(c.accept_rate)}</td></tr>`)}</tbody></table></div>
+    <div class="grid grid-2">
+      ${block('1 · Does it matter that the human thinks first?', 'AI from the start (C2) → human answers first, then AI (C3 + C4)', H.human_first)}
+      ${block('2 · Does critically reviewing the AI answer add value?', 'Human first, then AI (C3) → plus structured critical review (C4)', H.critical_review)}
+      ${block('3 · AI-led work vs working alone', 'Human only (C1) → AI from the start (C2)', H.human_vs_ai_led)}
+      <div class="kpi" style="box-shadow:none"><div class="label">4 · Over-reliance after seeing the AI</div><div class="small muted" style="margin:.2rem 0 .5rem">The person's own first answer was right; did they keep it?</div>
+        ${ov.map((o) => html`<div class="row between" style="font-size:.85rem;padding:.3rem 0;border-top:1px solid var(--border)"><span>${condBadge(o.condition)}</span>
+          <span>${o.n ? html`switched a right answer to a wrong one <strong>${o.broke}</strong> of ${o.n} times · fixed a wrong one ${o.fixed} times` : html`<span class="muted">no data yet</span>`}</span></div>`)}</div>
+    </div>
+    ${!H.per_round_independent && html`<p class="small muted" style="margin:.75rem 0 0">“Independent afterwards” needs a bank with a no-AI check after each round (such as the Software Architecture bank).</p>`}
+  </div>`;
+}
+
+// Human-in-the-loop design: C1 human only · C2 AI only (answer submitted as-is) · C3 human in the loop.
+function hitl3Card(a) {
+  const H = a.summary.hitl, bc = a.by_condition, rv = H.review;
+  const indep = H.per_round_independent; // no-AI check after each round: only if the bank's T items are active
+  const line = (label, x, unit = 'acc') => html`<div class="row between" style="flex-wrap:wrap;gap:.25rem .5rem;font-size:.85rem;padding:.3rem 0;border-top:1px solid var(--border)">
+    <span>${label}</span><span style="white-space:nowrap">${x.n ? html`<span class="muted">${unit === 'acc' ? `${P100(x.mean_a)} → ${P100(x.mean_b)}` : `${num(x.mean_a == null ? null : x.mean_a * 4, 2)} → ${num(x.mean_b == null ? null : x.mean_b * 4, 2)}`} (n=${x.n})</span>` : html`<span class="muted">no paired data yet</span>`}
+    <span class="badge ${MORE[x.verdict][2]}" title="${pval(x.p)}">${MORE[x.verdict][0]} ${x.verdict === 'helped' ? 'higher' : x.verdict === 'hurt' ? 'lower' : x.verdict === 'unclear' ? 'no clear difference' : 'not enough data'}</span></span></div>`;
+  const block = (title, sub, X) => html`<div class="kpi" style="box-shadow:none"><div class="label">${title}</div><div class="small muted" style="margin:.2rem 0 .5rem">${sub}</div>
+    ${line('Accuracy', X.accuracy)}${line('Reasoning quality (human-scored, 0–4)', X.reasoning, 'h')}
+    ${indep && html`${line('Independent accuracy afterwards (no AI)', X.independent)}${line('Independent reasoning afterwards', X.independent_reasoning, 'h')}`}</div>`;
+  const wrong = (c) => H.ai_wrong.find((x) => x.condition === c);
+  return html`<div class="card" style="margin-bottom:1rem">
+    <div class="card-h"><div><h3>Human in the loop: what does the human add to the AI?</h3>
+      <div class="small muted">Bank: ${a.bank?.title ?? '—'}${a.bank?.status === 'draft' ? ' · DRAFT (pilot data only)' : ''}. Within-person comparisons (exact sign test, p &lt; .05).${indep ? ' “Independent afterwards” = the no-AI questions after each round.' : ''}</div></div></div>
+    <div class="row" style="flex-wrap:wrap;gap:.4rem;margin-bottom:1rem">
+      <span class="badge"><span class="dot cond-1"></span>C1 · Human only: solves alone</span>
+      <span class="badge"><span class="dot cond-2"></span>C2 · AI only: the AI answers, submitted unchanged</span>
+      <span class="badge"><span class="dot cond-3"></span>C3 · Human-in-the-loop: AI answers and asks questions, the human gives feedback, the AI revises (≥ 2 rounds), the human reviews and decides</span></div>
+    <div class="table-wrap" style="margin-bottom:1rem"><table><thead><tr><th>Condition</th><th class="num">Accuracy</th><th class="num">AI's own answer correct</th><th class="num">When AI was wrong</th><th class="num">Reasoning (0–4)</th>${indep && html`<th class="num">Independent after (no AI)</th>`}<th class="num">Confidence</th><th class="num">Mental effort</th><th class="num">Time/task</th><th class="num">Feedback rounds</th></tr></thead>
+      <tbody>${bc.map((c) => html`<tr><td>${condBadge(c.condition, 'hitl3')}</td><td class="num">${pct(c.main_final_accuracy)}</td><td class="num">${c.condition === 1 ? '—' : pct(c.ai_correct)}</td>
+        <td class="num">${pct(wrong(c.condition).accuracy)}${c.condition > 1 && wrong(c.condition).accuracy.n ? html` <span class="small muted">(${wrong(c.condition).followed} copied)</span>` : ''}</td>
+        <td class="num">${num(c.main_final_human, 2)}</td>${indep && html`<td class="num">${pct(c.final_accuracy)}</td>`}<td class="num">${c.confidence_main.mean == null ? '—' : `${Math.round(c.confidence_main.mean)}%`}</td>
+        <td class="num">${num(c.effort_main, 1)}</td><td class="num">${secs(c.time_main_s)}</td><td class="num">${c.condition === 3 ? num(c.followups, 1) : '—'}</td></tr>`)}</tbody></table></div>
+    <div class="grid grid-2">
+      ${block('1 · Does the human in the loop add value over AI alone?', 'AI only (C2) → human-in-the-loop (C3), same AI', H.hitl_vs_ai_only)}
+      ${block('2 · Human + AI in the loop vs the human alone', 'Human only (C1) → human-in-the-loop (C3)', H.hitl_vs_human)}
+      ${block('3 · Handing the problem to the AI vs solving it alone', 'Human only (C1) → AI only (C2)', H.ai_only_vs_human)}
+      ${(() => { const N = H.negotiation; return html`<div class="kpi" style="box-shadow:none"><div class="label">4 · Did negotiating with the human improve the AI's answer? (C3)</div>
+        <div class="small muted" style="margin:.2rem 0 .5rem">The AI's first answer → its answer after the human's feedback → the human's final answer${N.n ? ` · ${N.n} items` : ''}</div>
+        ${N.n ? html`<div class="stack small" style="gap:.3rem">
+          <div class="row between"><span>AI first answer correct</span><strong>${P100(N.ai_direct.mean)}</strong></div>
+          <div class="row between"><span>AI answer correct after the human's feedback</span><strong>${P100(N.ai_after.mean)}</strong></div>
+          <div class="row between"><span>Human's final answer correct</span><strong>${P100(N.human_final.mean)}</strong></div>
+          <div class="row between"><span>✅ Feedback led the AI to correct its error</span><strong>${N.ai_fixed}</strong></div>
+          <div class="row between"><span>⚠️ Feedback led the AI away from a correct answer</span><strong>${N.ai_broke}</strong></div>
+          <div style="margin-top:.4rem"><span class="badge ${MORE[N.verdict][2]}">${{ helped: '✅ The negotiation fixed more AI answers than it broke', hurt: '⚠️ The negotiation broke more AI answers than it fixed', unclear: '➖ No clear net effect yet', insufficient: '⏳ Not enough revisions yet' }[N.verdict]}</span> <span class="muted">${pval(N.p)}</span></div></div>` : html`<p class="muted small">No data yet.</p>`}</div>`; })()}
+      <div class="kpi" style="box-shadow:none"><div class="label">5 · What the human did with the AI's final answer (C3)</div>
+        <div class="small muted" style="margin:.2rem 0 .5rem">The AI's answer after the negotiation vs the human's final answer${rv.n ? ` · ${rv.n} items` : ''}</div>
+        ${rv.n ? html`<div class="stack small" style="gap:.3rem">
+          <div class="row between"><span>✅ Caught the AI's mistake and corrected it</span><strong>${rv.corrected}</strong></div>
+          <div class="row between"><span>⚠️ Changed a correct AI answer into a wrong one</span><strong>${rv.broke}</strong></div>
+          <div class="row between"><span>Kept a correct AI answer</span><strong>${rv.kept_right}</strong></div>
+          <div class="row between"><span>Kept a wrong AI answer (error passed through)</span><strong>${rv.kept_wrong}</strong></div>
+          <div style="margin-top:.4rem"><span class="badge ${MORE[rv.verdict][2]}">${{ helped: '✅ The human fixed more AI answers than they broke', hurt: '⚠️ The human broke more AI answers than they fixed', unclear: '➖ No clear net effect yet', insufficient: '⏳ Not enough corrections or errors yet' }[rv.verdict]}</span> <span class="muted">${pval(rv.p)}</span></div></div>` : html`<p class="muted small">No data yet.</p>`}</div>
+    </div></div>`;
+}
 
 function bottomLine(S) {
   const w = S.with_ai, r = S.revisions, i = S.independent;

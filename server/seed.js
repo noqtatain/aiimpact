@@ -3,6 +3,7 @@
 import { one, run, tx } from './db.js';
 import { hashSecret, randomCode } from './auth.js';
 import { pathToFileURL } from 'node:url';
+import { importBanks } from './banks.js';
 
 const RUBRIC = [
   ['understanding', 'Understanding the problem', '0 = misreads the problem · 4 = fully identifies goal, givens and constraints'],
@@ -59,6 +60,7 @@ export function insertTasks(list = TASKS) {
 }
 
 export function seed({ quiet = false } = {}) {
+  importBanks(); // idempotent: adds new draft banks, never changes existing data
   if (one('SELECT COUNT(*) AS n FROM users').n > 0) {
     // Lets the host's ADMIN_PASSWORD env var set or reset the admin password on any restart.
     if (process.env.ADMIN_PASSWORD) run(`UPDATE users SET password_hash = ? WHERE role = 'admin' AND username = 'admin'`, hashSecret(process.env.ADMIN_PASSWORD));

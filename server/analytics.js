@@ -1,6 +1,7 @@
 // Descriptive statistics over collected data only. No inferential tests: use the exports for that.
 import { all, one, getSetting } from './db.js';
 import { aggregateInterpretation } from './interpretation.js';
+import { DESIGNS, designOf } from './experiment.js';
 
 const mean = (xs) => {
   const v = xs.filter((x) => x != null && Number.isFinite(x));
@@ -43,10 +44,11 @@ const verdict = (up, down, minN = 5) => {
 };
 
 // Paired, per-participant comparison: each person is compared with themselves.
-function paired(main, fin, pickA, pickB) {
+// val: what is compared (default auto-scored accuracy 0/1; pass a human-score getter for reasoning quality).
+function paired(main, fin, pickA, pickB, val = (r) => r.auto_score_final) {
   const by = new Map();
   for (const r of [...main, ...fin]) (by.get(r.participant_id) ?? by.set(r.participant_id, []).get(r.participant_id)).push(r);
-  const acc = (rs) => { const v = rs.map((r) => r.auto_score_final).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const acc = (rs) => { const v = rs.map(val).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const diffs = [];
   for (const rs of by.values()) {
     const a = acc(rs.filter(pickA)), b = acc(rs.filter(pickB));
@@ -68,8 +70,10 @@ function changes(rs) {
 const rate = (xs, val) => ({ mean: xs.length ? xs.filter((x) => x === val).length / xs.length : null, n: xs.length });
 
 export function participantFilter(q = {}) {
-  const where = ['1=1'];
-  const params = [];
+  // One question bank at a time, so different instruments are never pooled. Not-yet-started people count under the active bank.
+  const active = getSetting('active_bank');
+  const where = ['COALESCE(p.bank, ?) = ?'];
+  const params = [active, q.bank || active];
   if (q.status) { where.push('p.status = ?'); params.push(q.status); }
   if (q.code) { where.push('p.code LIKE ?'); params.push(`%${q.code}%`); }
   if (q.demo_key && q.demo_value) { where.push('json_extract(p.demographics, ?) = ?'); params.push(`$.${q.demo_key.replace(/[^a-z0-9_]/gi, '')}`, q.demo_value); }
@@ -88,19 +92,24 @@ export function humanMeans() {
 
 export function analytics(q = {}) {
   const f = participantFilter(q);
+  const bankId = q.bank || getSetting('active_bank');
+  const design = designOf(bankId);
+  const conds = DESIGNS[design].conditions;
+  const reviewCond = design === 'hitl3' ? 3 : 4; // the condition with the structured review form
   const parts = all(`SELECT p.* FROM participants p WHERE ${f.where}`, ...f.params);
   const ids = new Set(parts.map((p) => p.id));
   const taskFilter = q.task_id ? Number(q.task_id) : null;
   // Within-subjects: the condition filter applies to main-task responses (the final assessment has no condition).
   const condFilter = q.condition ? Number(q.condition) : null;
   const resp = all(`SELECT r.*, t.ai_misleading, t.ai_planted_answer,
-                      (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.error IS NULL) AS prompts
+                      (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.error IS NULL) AS prompts,
+                      (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.error IS NULL AND i.step != 'auto') AS followups
                     FROM responses r JOIN tasks t ON t.id = r.task_id WHERE r.step = 'done'`)
     .filter((r) => ids.has(r.participant_id) && (!taskFilter || r.task_id === taskFilter) && (!condFilter || r.condition === condFilter || r.phase === 'final'));
   const hm = humanMeans();
   const human = (r, kind) => hm.get(`${r.id}:${kind}`)?.mean ?? null;
   const crit = all(`SELECT c.*, r.participant_id, r.task_id FROM critical_evaluations c JOIN responses r ON r.id = c.response_id`)
-    .filter((c) => ids.has(c.participant_id) && (!taskFilter || c.task_id === taskFilter) && (!condFilter || condFilter === 4));
+    .filter((c) => ids.has(c.participant_id) && (!taskFilter || c.task_id === taskFilter) && (!condFilter || condFilter === reviewCond));
 
   const count = (st) => parts.filter((p) => (Array.isArray(st) ? st.includes(p.status) : p.status === st)).length;
   const started = parts.filter((p) => p.started_at).length;
@@ -125,6 +134,8 @@ export function analytics(q = {}) {
     final_accuracy: mean(fin.map((r) => r.auto_score_final)),
     final_human: mean(fin.map((r) => human(r, 'final'))),
     final_effort: mean(fin.map((r) => r.mental_effort)),
+    confidence_main: mean(main.map((r) => r.confidence_final)),
+    confidence_final: mean(fin.map((r) => r.confidence_final)),
     ai_prompts_total: aiResp.reduce((a, r) => a + r.prompts, 0),
     avg_prompts_per_task: mean(aiResp.map((r) => r.prompts)),
     accept_rate: rate(decisions, 'accept'),
@@ -132,7 +143,8 @@ export function analytics(q = {}) {
     reject_rate: rate(decisions, 'reject'),
   };
 
-  const by_condition = [1, 2, 3, 4].map((c) => {
+  const F = (c) => fin.filter((r) => r.condition === c);
+  const by_condition = conds.map((c) => {
     const M = main.filter((r) => r.condition === c);
     const D = M.map((r) => r.ai_decision).filter(Boolean);
     return {
@@ -150,11 +162,23 @@ export function analytics(q = {}) {
       decisions: { accept: D.filter((d) => d === 'accept').length, modify: D.filter((d) => d === 'modify').length, reject: D.filter((d) => d === 'reject').length },
       effort_main: mean(M.map((r) => r.mental_effort)),
       changed_rate: mean(M.filter((r) => r.answer_changed != null).map((r) => r.answer_changed)),
+      confidence_main: mean(M.map((r) => r.confidence_final)),
+      accept_rate: c === 1 ? null : rate(D, 'accept'),
+      // Independent check (no AI) answered after this condition's round (within design), or the group's final test (between).
+      final_human: mean(F(c).map((r) => human(r, 'final'))),
+      final_time_s: mean(F(c).map((r) => r.time_total_ms / 1000)),
+      final_effort: mean(F(c).map((r) => r.mental_effort)),
+      final_confidence: mean(F(c).map((r) => r.confidence_final)),
+      revisions: c >= 3 ? changes(M) : null,
+      // Was the AI's own answer right (AI-answers-first modes), and how much did the human question it?
+      ai_correct: mean(M.map((r) => r.auto_score_ai)),
+      ai_after_correct: mean(M.filter((r) => r.mode === 'hitl').map((r) => r.auto_score_ai_final ?? r.auto_score_ai)),
+      followups: mean(M.filter((r) => r.mode === 'hitl').map((r) => r.followups)),
     };
   });
 
   // Round position (1st…4th, whatever the condition) shows practice/fatigue effects in the counterbalanced design.
-  const by_round = [1, 2, 3, 4].map((n) => {
+  const by_round = conds.map((_, i) => i + 1).map((n) => {
     const R = main.filter((r) => r.round === n);
     return { round: n, accuracy: mean(R.map((r) => r.auto_score_final)), human: mean(R.map((r) => human(r, 'final'))),
       time_s: mean(R.map((r) => r.time_total_ms / 1000)) };
@@ -233,6 +257,55 @@ export function analytics(q = {}) {
   summary.between = { participants: parts.filter((p) => groupOf(p) != null).length, main: groupCompare('main'), final: groupCompare('final') };
   summary.design = getSetting('study_design');
 
+  // Human in the loop: the four conditions are increasing levels of human involvement around the same AI.
+  //   C1 human only · C2 AI from the start · C3 human answers first, then AI · C4 human first, AI, then a structured critical review.
+  // Each comparison is within-person (sign test), on accuracy, on human-scored reasoning (0–4), and on the
+  // independent no-AI check that follows each round (does the way AI was used carry over to working alone?).
+  const inM = (...cs) => (r) => r.phase === 'main' && cs.includes(r.condition);
+  const inT = (...cs) => (r) => r.phase === 'final' && cs.includes(r.condition);
+  const reason = (r) => { const h = human(r, 'final'); return h == null ? null : h / 4; };
+  const cmp = (a, b) => ({ accuracy: paired(resp, [], inM(...a), inM(...b)), reasoning: paired(resp, [], inM(...a), inM(...b), reason),
+    independent: paired(resp, [], inT(...a), inT(...b)), independent_reasoning: paired(resp, [], inT(...a), inT(...b), reason) });
+  summary.hitl = {
+    per_round_independent: fin.some((r) => r.round != null),
+    human_first: cmp([2], [3, 4]),      // human attempts first vs AI from the start
+    critical_review: cmp([3], [4]),     // adding a structured critical review of the AI answer
+    human_vs_ai_led: cmp([1], [2]),     // AI from the start vs working alone
+    // Over-reliance: own answer was right, final answer after seeing the AI was wrong.
+    over_reliance: [3, 4].map((c) => { const ch = changes(main.filter((r) => r.condition === c));
+      return { condition: c, n: ch.kept_right + ch.broke, broke: ch.broke, fixed: ch.fixed }; }),
+  };
+  if (design === 'hitl3') {
+    // Human-in-the-loop design: same AI answer, with vs without a human who questions and reviews it.
+    //   C1 human only · C2 AI only (AI answer submitted as-is) · C3 human-in-the-loop (≥ N follow-ups, review, own final answer)
+    const accOn = (rs) => mean(rs.map((r) => r.auto_score_final));
+    // Review outcome in C3: the AI's answer after the negotiation vs the human's final answer on the same item.
+    const after = (r) => r.auto_score_ai_final ?? r.auto_score_ai;
+    const R = main.filter((r) => r.condition === 3 && r.auto_score_ai != null && r.auto_score_final != null);
+    const corrected = R.filter((r) => !after(r) && r.auto_score_final).length;
+    const broke = R.filter((r) => after(r) && !r.auto_score_final).length;
+    summary.hitl = {
+      design, per_round_independent: fin.some((r) => r.round != null),
+      ai_only_vs_human: cmp([1], [2]),   // handing the problem to the AI vs solving alone
+      hitl_vs_ai_only: cmp([2], [3]),    // the same AI with the human in the loop vs AI alone: the human's added value
+      hitl_vs_human: cmp([1], [3]),      // human + AI in the loop vs human alone
+      // When the AI was deliberately wrong (misleading items), did the human catch it? And when it was right?
+      ai_wrong: conds.map((c) => { const M = main.filter((r) => r.condition === c && r.ai_misleading);
+        return { condition: c, accuracy: accOn(M), followed: M.filter((r) => r.final_answer === r.ai_planted_answer).length }; }),
+      ai_right: conds.map((c) => ({ condition: c, accuracy: accOn(main.filter((r) => r.condition === c && !r.ai_misleading)) })),
+      // The loop itself: the AI's direct first answer → its answer after the human's feedback → the human's final answer.
+      negotiation: (() => {
+        const N = R;
+        const fixed = N.filter((r) => !r.auto_score_ai && after(r)).length, broke = N.filter((r) => r.auto_score_ai && !after(r)).length;
+        return { n: N.length, ai_direct: mean(N.map((r) => r.auto_score_ai)), ai_after: mean(N.map(after)), human_final: mean(N.map((r) => r.auto_score_final)),
+          ai_changed: N.filter((r) => r.ai_answer_final && r.ai_answer_final !== r.ai_answer).length, ai_fixed: fixed, ai_broke: broke, ...verdict(fixed, broke) };
+      })(),
+      review: { n: R.length, kept_right: R.filter((r) => after(r) && r.auto_score_final).length, corrected, broke,
+        kept_wrong: R.filter((r) => !after(r) && !r.auto_score_final).length, ...verdict(corrected, broke),
+        followups: mean(main.filter((r) => r.condition === 3).map((r) => r.followups)) },
+    };
+  }
+
   summary.integrity = { people_left_page: per_person.filter((p) => p.focus_losses > 0).length, total_focus_losses: per_person.reduce((a, p) => a + p.focus_losses, 0) };
 
   const tally = (key, vals) => Object.fromEntries(vals.map((v) => [v, crit.filter((c) => c[key] === v).length]));
@@ -241,7 +314,7 @@ export function analytics(q = {}) {
     agrees: tally('agrees', ['yes', 'partly', 'no']),
     believes_correct: tally('believes_correct', ['yes', 'unsure', 'no']),
     decision: tally('decision', ['accept', 'modify', 'reject']),
-    human_final: mean(main.filter((r) => r.condition === 4).map((r) => human(r, 'final'))),
+    human_final: mean(main.filter((r) => r.condition === reviewCond).map((r) => human(r, 'final'))),
   };
 
   const rater = one(`SELECT COUNT(*) AS total, SUM(completed_at IS NOT NULL) AS done FROM eval_assignments`);
@@ -249,5 +322,6 @@ export function analytics(q = {}) {
                            WHERE completed_at IS NOT NULL GROUP BY 1, 2 HAVING COUNT(*) > 1)`).n;
 
   const interpretation = aggregateInterpretation({ summary, by_condition, kpis });
-  return { summary, kpis, by_condition, by_round, critical, rater, interpretation, ai_provider: getSetting('ai_provider'), generated_at: new Date().toISOString() };
+  const bank = one('SELECT id, title, status, design FROM banks WHERE id = ?', bankId);
+  return { summary, kpis, by_condition, by_round, critical, rater, interpretation, bank, design, conditions: conds, review_condition: reviewCond, active_bank: getSetting('active_bank'), ai_provider: getSetting('ai_provider'), generated_at: new Date().toISOString() };
 }

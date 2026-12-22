@@ -237,7 +237,7 @@ test('between-subjects + ID/key access: one condition per person, admin-assigned
     const auto = (await admin.post('/api/admin/participants', { count: 2 })).body;
     assert.equal(pre[0].condition, 3);
     const tasks = (await admin.get('/api/admin/tasks')).body;
-    const mainCount = tasks.filter((t) => t.phase === 'main' && t.active).length;
+    const mainCount = tasks.filter((t) => t.phase === 'main' && t.active && t.bank === 'sample').length;
     const seenConds = [];
     for (const cr of [...pre, ...auto]) {
       const c = client();
@@ -275,5 +275,196 @@ test('between-subjects + ID/key access: one condition per person, admin-assigned
   } finally {
     setSetting('study_design', 'within');
     setSetting('participant_access', 'name');
+  }
+});
+
+test('Software Architecture draft bank (human-in-the-loop design): pilot-only activation, 3 conditions, AI answers first, mandatory follow-ups, keys stay on server', async () => {
+  const admin = client();
+  await admin.post('/api/login', { username: 'admin' });
+  const banks = (await admin.get('/api/admin/banks')).body;
+  const sa = banks.banks.find((b) => b.id === 'SA-DRAFT-0.1');
+  assert.equal(sa.status, 'draft'); assert.equal(sa.design, 'hitl3');
+  assert.equal(sa.main_tasks, 20); assert.equal(sa.independent_tasks, 0, 'T forms imported switched off');
+  assert.equal(banks.active, 'sample', 'draft bank is not active by default');
+  assert.equal((await admin.post('/api/admin/banks/active', { bank: sa.id })).status, 400, 'draft needs PILOT confirmation');
+  assert.equal((await admin.post('/api/admin/banks/active', { bank: sa.id, confirm: 'PILOT' })).status, 200);
+  const items = (await admin.get('/api/admin/tasks')).body.filter((t) => t.bank === sa.id);
+  assert.equal(items.filter((t) => t.ai_misleading).length, 4, 'one misleading-AI item per form, enabled for the pilot');
+  const secret = items.flatMap((t) => [JSON.parse(t.meta).reference_rationale, JSON.parse(t.meta).expected_tradeoff]);
+  const J = 'It fits the main constraint; trade-off: more operational work.';
+  try {
+    const formOrders = [];
+    for (let n = 0; n < 7; n++) {
+      const c = await join(`Pilot ${n}`);
+      let s = (await c.get('/api/p/state')).body;
+      assert.equal(s.progress.rounds, 3);
+      assert.equal(s.independent_count, 0, 'no no-AI check after the rounds');
+      assert.equal(s.progress.round_tasks.total, 5);
+      formOrders.push(JSON.parse((await admin.get('/api/admin/participants')).body.find((p) => p.display_name === `Pilot ${n}`).form_order));
+      if (n) continue; // only the first pilot plays through
+      const modes = [];
+      for (let round = 1; round <= 3; round++) {
+        assert.equal(s.screen, 'round_intro');
+        s = (await c.post('/api/p/start-round')).body;
+        let m = 0, t = 0;
+        while (s.screen === 'task' && s.progress.round === round) {
+          const raw = JSON.stringify(s);
+          assert.ok(!/correct_answer|correct_option_id|reference_rationale|"meta"/.test(raw), 'no scoring key fields');
+          assert.ok(!secret.some((x) => raw.includes(x)), 'no reference rationale text');
+          const opt = s.task.options.find((o) => o !== s.ai.answer) ?? s.task.options[0];
+          if (s.independent_check) {
+            t++;
+            assert.equal(m, 5, 'independent items come after the 5 experimental items');
+            assert.equal(s.ai.visible, false);
+            assert.equal((await c.post('/api/p/ai', { prompt: 'help' })).status, 403, 'no AI in the independent check');
+          } else {
+            m++;
+            if (m === 1) modes.push(s.mode);
+            if (s.mode === 'solo') assert.equal(s.ai.visible, false);
+            if (s.mode === 'ai_only') {
+              assert.ok(s.ai.answer, 'the AI answered the full problem before the participant acts');
+              assert.equal(s.ai.available, false, 'no chatting: the AI answer is taken as-is');
+              assert.equal((await c.post('/api/p/ai', { prompt: 'why?' })).status, 403);
+              const aiAnswer = s.ai.answer;
+              s = (await c.post('/api/p/final', { answer: opt, mental_effort: 4, confidence: 60 })).body; // no justification needed
+              const mine = (await admin.get(`/api/admin/participants/${(await admin.get('/api/admin/participants')).body.find((p) => p.display_name === 'Pilot 0').id}`)).body;
+              assert.equal(mine.responses.find((r) => r.final_answer && r.mode === 'ai_only' && r.ai_answer === aiAnswer)?.final_answer, aiAnswer, 'AI answer submitted unchanged');
+              continue;
+            }
+            if (s.mode === 'hitl') {
+              assert.equal(s.response.step, 'ai');
+              assert.ok(s.ai.answer && s.ai.chat[0].step === 'auto');
+              assert.equal((await c.post('/api/p/to-evaluate')).status, 409, 'must question the AI first');
+              await c.post('/api/p/ai', { prompt: 'Why this option?' });
+              assert.equal((await c.post('/api/p/to-evaluate')).status, 409, 'one follow-up is not enough');
+              s = (await c.post('/api/p/ai', { prompt: 'What are the risks?' })).body;
+              assert.deepEqual(s.ai.followups, { done: 2, required: 2 });
+              s = (await c.post('/api/p/to-evaluate')).body;
+              s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', errors_found: 'none', accepted_parts: 'a',
+                modified_parts: 'none', decision: 'modify', justification: 'checked' })).body;
+              assert.equal(s.ask_justification, true);
+            }
+          }
+          if (s.ask_justification) assert.equal((await c.post('/api/p/final', { answer: opt, mental_effort: 5, confidence: 70 })).status, 400, 'justification required');
+          s = (await c.post('/api/p/final', { answer: opt, mental_effort: 5, confidence: 70, justification: J })).body;
+        }
+        assert.equal(t, 0);
+      }
+      assert.deepEqual([...modes].sort(), ['ai_only', 'hitl', 'solo']);
+      assert.equal(s.screen, 'self_estimate');
+      assert.equal(s.total, 15);
+      s = (await c.post('/api/p/self-estimate', { estimate: 15 })).body;
+      assert.equal(s.screen, 'complete');
+      assert.ok(s.debrief, 'debrief shown after meeting misleading AI');
+    }
+    assert.ok(formOrders.every((f) => f.length === 3));
+    assert.notDeepEqual(formOrders[5], formOrders[6], 'set rotation moves on after the 6 condition orders');
+
+    const an = (await admin.get(`/api/admin/analytics?bank=${sa.id}`)).body;
+    assert.equal(an.design, 'hitl3');
+    assert.deepEqual(an.by_condition.map((c) => c.condition), [1, 2, 3]);
+    const H = an.summary.hitl;
+    assert.equal(H.design, 'hitl3');
+    assert.ok(H.hitl_vs_ai_only && H.hitl_vs_human && H.ai_only_vs_human);
+    assert.equal(H.review.n, 5, 'every human-in-the-loop item has the AI answer to compare against');
+    assert.equal(H.ai_wrong.find((x) => x.condition === 2).accuracy.mean, 0, 'AI only passes the planted error straight through');
+    const sample = (await admin.get('/api/admin/analytics?bank=sample')).body;
+    assert.ok(!sample.summary.per_person.some((p) => /^Pilot/.test(p.name)), 'pilot data never mixed into the sample-bank analytics');
+    assert.ok((await admin.post('/api/admin/assignments/auto', { per_answer: 1 })).body.created > 0);
+    const ev = client();
+    await ev.post('/api/login', { username: 'evaluator1' });
+    const q = (await ev.get('/api/eval/queue')).body;
+    const saItem = (await Promise.all(q.map((a) => ev.get(`/api/eval/assignments/${a.id}`)))).map((x) => x.body).find((a) => a.justification);
+    assert.equal(saItem.rubric[1].label, 'Technical accuracy');
+    const exp = (await admin.get('/api/admin/export?format=json')).body;
+    assert.ok(!exp.responses.some((r) => r.item_id?.startsWith('T')), 'no T items answered');
+    assert.ok(exp.responses.some((r) => r.mode === 'hitl' && r.ai_answer));
+  } finally {
+    await admin.post('/api/admin/banks/active', { bank: 'sample' });
+  }
+});
+
+test('human-in-the-loop analytics equal values computed by hand from a planned dataset', async () => {
+  const admin = client();
+  await admin.post('/api/login', { username: 'admin' });
+  await admin.post('/api/admin/banks/active', { bank: 'SA-DRAFT-0.1', confirm: 'PILOT' });
+  const key = new Map((await admin.get('/api/admin/tasks')).body.map((t) => [t.id, t]));
+  const CONF = { solo: 50, ai_only: 80, hitl: 70 }, EFF = { solo: 6, ai_only: 2, hitl: 5 };
+  const rows = []; // what was actually submitted, for the hand computation
+  const demoH = { ...demo, background: 'Health' }; // isolates this dataset in the analytics filter
+  try {
+    for (let pi = 0; pi < 6; pi++) {
+      const c = client();
+      await c.post('/api/join', { name: `Calc ${pi}` });
+      await c.post('/api/p/consent', { agree: true });
+      await c.post('/api/p/profile', { demographics: demoH });
+      await c.post('/api/p/start');
+      let s = (await c.get('/api/p/state')).body;
+      let j = 0;
+      while (s.screen === 'task' || s.screen === 'round_intro') {
+        if (s.screen === 'round_intro') { s = (await c.post('/api/p/start-round')).body; j = 0; continue; }
+        const t = key.get(s.task.id), right = t.correct_answer, wrong = s.task.options.find((o) => o !== right && o !== t.ai_planted_answer);
+        let followups = 0, answer;
+        if (s.mode === 'solo') answer = j % 2 === 0 ? right : wrong;
+        if (s.mode === 'ai_only') answer = s.ai.answer;
+        if (s.mode === 'hitl') {
+          const n = pi === 0 ? 3 : 2;
+          // Even participants push back on the AI's deliberate error and ask it to revise; others only ask questions.
+          for (let q = 0; q < n; q++) s = (await c.post('/api/p/ai', { prompt: pi % 2 === 0 && t.ai_misleading ? `That ignores the main constraint, please revise (${q})` : `question ${q}` })).body;
+          followups = n;
+          await c.post('/api/p/to-evaluate');
+          s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', errors_found: 'x', accepted_parts: 'x', modified_parts: 'x', decision: 'modify', justification: 'x' })).body;
+          const aiWrong = s.ai.answer !== right;                            // the AI's CURRENT answer, after the feedback
+          answer = aiWrong ? (pi === 3 ? right : s.ai.answer)               // participant 3 corrects the AI's remaining error themselves
+            : pi === 1 && j === 0 ? wrong : s.ai.answer;                    // participant 1 breaks one correct AI answer
+        }
+        rows.push({ pi, mode: s.mode, misleading: !!t.ai_misleading, aiRight: s.ai.first_answer == null ? null : s.ai.first_answer === right,
+          aiAfterRight: s.ai.answer == null ? null : s.ai.answer === right,
+          correct: answer === right, followups, conf: CONF[s.mode], eff: EFF[s.mode] });
+        s = (await c.post('/api/p/final', { answer: answer ?? right, confidence: CONF[s.mode], mental_effort: EFF[s.mode], justification: 'Because of the main constraint; trade-off: cost.' })).body;
+        j++;
+      }
+      if (s.screen === 'self_estimate') await c.post('/api/p/self-estimate', { estimate: 5 });
+    }
+    assert.equal(rows.length, 6 * 15);
+    const an = (await admin.get('/api/admin/analytics?bank=SA-DRAFT-0.1&demo_key=background&demo_value=Health')).body;
+    const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    const close = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, `${what}: analytics ${a} vs hand ${b}`);
+    const MODE = { 1: 'solo', 2: 'ai_only', 3: 'hitl' };
+    for (const bc of an.by_condition) {
+      const R = rows.filter((r) => r.mode === MODE[bc.condition]);
+      assert.equal(bc.main_final_accuracy.n, 30);
+      close(bc.main_final_accuracy.mean, avg(R.map((r) => +r.correct)), `C${bc.condition} accuracy`);
+      close(bc.confidence_main.mean, avg(R.map((r) => r.conf)), `C${bc.condition} confidence`);
+      close(bc.effort_main.mean, avg(R.map((r) => r.eff)), `C${bc.condition} effort`);
+      if (bc.condition > 1) close(bc.ai_correct.mean, avg(R.map((r) => +r.aiRight)), `C${bc.condition} AI correct`);
+      if (bc.condition === 3) close(bc.followups.mean, avg(R.map((r) => r.followups)), 'follow-ups');
+      const W = an.summary.hitl.ai_wrong.find((x) => x.condition === bc.condition), Rw = R.filter((r) => r.misleading);
+      close(W.accuracy.mean, avg(Rw.map((r) => +r.correct)), `C${bc.condition} accuracy when AI wrong`);
+      const Rr = an.summary.hitl.ai_right.find((x) => x.condition === bc.condition), Rh = R.filter((r) => !r.misleading);
+      close(Rr.accuracy.mean, avg(Rh.map((r) => +r.correct)), `C${bc.condition} accuracy when AI right`);
+    }
+    const H = rows.filter((r) => r.mode === 'hitl'), rv = an.summary.hitl.review;
+    assert.deepEqual({ n: rv.n, corrected: rv.corrected, broke: rv.broke, kept_right: rv.kept_right, kept_wrong: rv.kept_wrong }, {
+      n: H.length, corrected: H.filter((r) => !r.aiAfterRight && r.correct).length, broke: H.filter((r) => r.aiAfterRight && !r.correct).length,
+      kept_right: H.filter((r) => r.aiAfterRight && r.correct).length, kept_wrong: H.filter((r) => !r.aiAfterRight && !r.correct).length });
+    assert.ok(rv.corrected > 0 && rv.broke === 1 && rv.kept_wrong > 0, 'dataset exercises every review outcome');
+    // The loop: AI direct answer → AI after the human's feedback → human final.
+    const ng = an.summary.hitl.negotiation;
+    assert.equal(ng.n, H.length);
+    close(ng.ai_direct.mean, avg(H.map((r) => +r.aiRight)), 'AI direct answer accuracy');
+    close(ng.ai_after.mean, avg(H.map((r) => +r.aiAfterRight)), 'AI accuracy after the human\'s feedback');
+    close(ng.human_final.mean, avg(H.map((r) => +r.correct)), 'final accuracy');
+    assert.equal(ng.ai_fixed, H.filter((r) => !r.aiRight && r.aiAfterRight).length);
+    assert.ok(ng.ai_fixed > 0, 'feedback made the AI correct its own error');
+    assert.equal(ng.ai_changed, ng.ai_fixed);
+    // Paired AI only → human in the loop: per-person accuracy means.
+    const per = (m) => [0, 1, 2, 3, 4, 5].map((pi) => avg(rows.filter((r) => r.pi === pi && r.mode === m).map((r) => +r.correct)));
+    const a = per('ai_only'), b = per('hitl'), P = an.summary.hitl.hitl_vs_ai_only.accuracy;
+    assert.equal(P.n, 6);
+    close(P.mean_a, avg(a), 'paired mean AI only'); close(P.mean_b, avg(b), 'paired mean HITL');
+    assert.equal(P.better, a.filter((x, i) => b[i] > x).length); assert.equal(P.worse, a.filter((x, i) => b[i] < x).length);
+  } finally {
+    await admin.post('/api/admin/banks/active', { bank: 'sample' });
   }
 });

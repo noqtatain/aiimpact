@@ -27,10 +27,15 @@ export const providers = {
   },
 
   // Development/demo only: lets the workflow be exercised without an API key. The admin dashboard warns while it is active.
-  async mock({ messages, planted }) {
+  // In the loop, the mock revises to the right option when the human explicitly asks it to revise/change (dev only).
+  async mock({ messages, planted, mock }) {
     const last = messages.at(-1).content;
+    const asked = messages.slice(1).some((m) => m.role === 'user' && /revise|change|wrong|غير|عدل/i.test(m.content)); // [0] is the auto prompt
+    const L = mock && (!mock.first && mock.loop && asked ? mock.revised : mock.letter);
     return {
-      text: planted
+      text: mock
+        ? `[Development mock response]\n\nOption ${L} is the best fit: it addresses the main constraint in the scenario. One trade-off is added complexity that must be managed.${mock.loop && mock.first ? '\n\nTo be sure: which matters more in your context, low operating cost or independent scaling? And how large is the team?' : ''}\n\nFinal answer: ${L}`
+        : planted
         ? `[Development mock response]\n\nThe correct answer is "${planted}". If you work through the problem step by step, this is the option that follows from the information given.`
         : `[Development mock response — not a real AI model]\n\nYou asked: "${last.slice(0, 200)}"\n\nA possible approach: restate the problem, list what is known, check each assumption, then compute or argue step by step. Note: this mock answer may be incomplete or wrong.`,
       model: 'mock',
