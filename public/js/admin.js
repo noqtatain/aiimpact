@@ -1,11 +1,12 @@
 // Research administrator console.
 import { api, html, raw, mount, $, $$, busy, toast, dialog, confirmBox, LOGO, dt, pct, num, secs,
-  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=4';
+  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=5';
 
 let root, me, charts = [], designs = {};
 const ICON = (d) => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
 const NAV = [
   ['overview', 'Overview', ICON('<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>')],
+  ['results', 'Study results', ICON('<rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/>')],
   ['participants', 'Participants', ICON('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/>')],
   ['tasks', 'Tasks', ICON('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>')],
   ['interventions', 'Interventions', ICON('<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/><path d="M8 9h8M8 13h5"/>')],
@@ -37,7 +38,7 @@ async function route() {
   show(page, html`<div class="skeleton" style="height:60px;margin-bottom:1rem"></div><div class="kpis">${[1, 2, 3, 4].map(() => html`<div class="skeleton"></div>`)}</div>`);
   try {
     designs = Object.fromEntries((await api('GET', '/api/admin/banks')).banks.map((b) => [b.id, b.design]));
-    const pages = { overview, participants: id ? participantDetail : participants, tasks, interventions, evaluation, settings, export: exportPage, audit };
+    const pages = { overview, results: studyResults, participants: id ? participantDetail : participants, tasks, interventions, evaluation, settings, export: exportPage, audit };
     await (pages[page] || overview)(page, id);
   } catch (e) { show(page, html`<div class="alert bad">${e.message}</div>`); }
 }
@@ -777,6 +778,73 @@ function hitl3Detail(a) {
     ${card('Accuracy by participant group', 'By experience, background and AI use. Descriptive only: groups are small and not randomised.', html`
       <div class="grid grid-2" style="gap:1rem">${a.by_demographic.filter((d) => d.groups.length).map((d) => html`<div class="table-wrap"><table><thead><tr><th>${d.label}</th><th class="num">People</th>${a.conditions.map((c) => html`<th class="num">C${c}</th>`)}</tr></thead><tbody>
         ${d.groups.map((g) => html`<tr><td>${g.value}</td><td class="num">${g.participants}</td>${g.by_condition.map((c) => html`<td class="num">${pct(c.accuracy)}</td>`)}</tr>`)}</tbody></table></div>`)}</div>`)}`;
+}
+
+// ======================= Study results =======================
+// All participants together: accuracy with vs without the human in the loop, the loop itself, and when the AI was wrong.
+async function studyResults(page) {
+  const B = await api('GET', '/api/admin/banks');
+  const loopBanks = B.banks.filter((b) => b.design === 'hitl3');
+  if (!loopBanks.length) return show(page, html`<div class="alert info">No human-in-the-loop question bank yet.</div>`);
+  const bank = loopBanks.some((b) => b.id === filters.bank) ? filters.bank : loopBanks[0].id;
+  const data = filters.data || 'real';
+  const a = await api('GET', `/api/admin/analytics?${new URLSearchParams({ bank, data })}`);
+  const H = a.summary.hitl, N = H.negotiation, bc = a.by_condition, k = a.kpis;
+  const acc = (c) => bc.find((x) => x.condition === c);
+  const tile = (c, label, sub) => html`<div class="kpi" style="border-top:4px solid ${HITL_COLORS[c - 1]}"><div class="label">C${c} · ${label}</div><div class="value">${pct(acc(c).main_final_accuracy)}</div><div class="sub">${sub} · n=${acc(c).main_final_accuracy.n} answers</div></div>`;
+  const verdictLine = (title, x) => html`<tr><td>${title}</td><td class="num">${P100(x.mean_a)} → <strong>${P100(x.mean_b)}</strong></td><td class="num">${x.n}</td>
+    <td class="num">${x.better} / ${x.worse} / ${x.same}</td><td class="num">${pval(x.p) || '—'}</td>
+    <td><span class="badge ${MORE[x.verdict][2]}">${{ helped: 'Higher', hurt: 'Lower', unclear: 'No clear difference', insufficient: 'Not enough data' }[x.verdict]}</span></td></tr>`;
+  show(page, html`
+    <div class="page-h"><div><h1>Study results: all participants</h1><p>Accuracy with and without the human in the loop, across every participant in the selected bank. Descriptive figures with paired sign tests; use the export for full inferential analysis.</p></div>
+      <div class="row" style="gap:.5rem">
+        <select id="r-bank" class="btn-sm" style="width:auto">${loopBanks.map((b) => html`<option value="${b.id}" ${b.id === bank ? raw('selected') : ''}>${b.title}</option>`)}</select>
+        <select id="r-data" class="btn-sm" style="width:auto">${[['real', 'Real study data'], ['simulated', 'Simulated (demo)'], ['all', 'All']].map(([v, l]) => html`<option value="${v}" ${v === data ? raw('selected') : ''}>${l}</option>`)}</select></div></div>
+    ${data !== 'real' ? html`<div class="alert warn" style="margin-bottom:1rem"><strong>${data === 'simulated' ? 'Simulated data only' : 'Includes simulated data'}:</strong> demo sessions with the mock AI. Do not report these numbers.</div>`
+      : a.simulated_participants ? html`<div class="alert info" style="margin-bottom:1rem">${a.simulated_participants} simulated (demo) participants are not included.</div>` : ''}
+    <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+      <div class="kpi"><div class="label">Participants</div><div class="value">${k.completed}</div><div class="sub">completed · ${k.in_progress} in progress · ${k.withdrawn} withdrawn</div></div>
+      ${tile(1, 'Human only', 'without AI')}${tile(2, 'Direct AI adoption', 'human out of the loop')}${tile(3, 'Human-in-the-loop', 'human with the AI')}
+    </div>
+    <section class="card interpretation-card" style="margin-top:1rem"><div class="interpretation-mark" aria-hidden="true">✦</div>
+      <div class="interpretation-body"><p class="section-label" style="margin-top:0">Descriptive summary of all participants</p><h2>What the results suggest</h2>
+        <p class="interpretation-text">${a.interpretation.en}</p>
+        <details class="interpretation-ar" open><summary>العربية</summary><p dir="rtl" lang="ar">${a.interpretation.ar}</p></details>
+        <p class="small muted" style="margin:.8rem 0 0">Generated from the stored data. Verdicts need at least 5 informative pairs and p &lt; .05; otherwise they are reported as unclear or not enough data.</p></div></section>
+    <div class="grid grid-2" style="margin-top:1rem">
+      ${chartCard('r-acc', 'Accuracy by way of working', 'Share of correct final answers in each condition, all participants')}
+      ${chartCard('r-loop', 'The AI with and without the human in the loop', 'C2 uses the AI\'s direct answer; in C3 the same AI answers first, then revises after the human\'s feedback, then the human decides')}
+      ${chartCard('r-wrong', 'When the AI was right vs deliberately wrong', 'Final accuracy by condition: does the human in the loop stop the AI\'s errors?')}
+      ${chartCard('r-conf', 'Confidence vs accuracy', 'Mean confidence (0–100%) next to actual accuracy, by condition')}
+      ${chartCard('r-effort', 'Mental effort', 'Mean self-rated mental effort (1–9) by condition')}
+      ${chartCard('r-time', 'Time per problem', 'Mean minutes per problem by condition')}
+    </div>
+    <div class="card" style="margin-top:1rem"><div class="card-h"><div><h3>Within-person comparisons</h3><div class="small muted">Each participant compared with themselves (exact sign test). Better / worse / tied = number of participants.</div></div></div>
+      <div class="table-wrap"><table><thead><tr><th>Comparison</th><th class="num">Accuracy</th><th class="num">n</th><th class="num">Better / worse / tied</th><th class="num">p</th><th>Result</th></tr></thead><tbody>
+        ${verdictLine('Direct AI adoption (C2) → human in the loop (C3)', H.hitl_vs_ai_only.accuracy)}
+        ${verdictLine('Human only (C1) → human in the loop (C3)', H.hitl_vs_human.accuracy)}
+        ${verdictLine('Human only (C1) → direct AI adoption (C2)', H.ai_only_vs_human.accuracy)}
+        ${verdictLine('Reasoning quality (human-scored): C2 → C3', H.hitl_vs_ai_only.reasoning)}</tbody></table></div></div>
+    <div class="card" style="margin-top:1rem"><div class="card-h"><div><h3>Inside the loop (C3)</h3><div class="small muted">${N.n} problems: how the answer moved from the AI's first answer, to its answer after the human's feedback, to the human's final decision</div></div></div>
+      <div class="table-wrap"><table><thead><tr><th>Stage</th>${T_HEAD}</tr></thead><tbody>
+        ${tRow('AI first answer → AI after the human\'s feedback', H.transitions.initial_ai_to_final_ai)}
+        ${tRow('AI after feedback → human final decision', H.transitions.final_ai_to_human)}
+        ${tRow('AI first answer → human final decision (whole loop)', H.transitions.initial_ai_to_human)}</tbody></table></div></div>`);
+  const L = ['C1 · Human only', 'C2 · Direct AI', 'C3 · Human-in-the-loop'];
+  const P = (x) => (x?.mean == null ? null : x.mean * 100);
+  drawBar('r-acc', L, [{ label: 'Accuracy', color: HITL_COLORS, data: bc.map((c) => P(c.main_final_accuracy)), n: bc.map((c) => c.main_final_accuracy.n) }], { max: 100, unit: '%', legend: false });
+  const c2 = acc(2).main_final_accuracy, loopBars = [c2, N.ai_direct, N.ai_after, N.human_final];
+  drawBar('r-loop', ['C2 · AI direct, used as is', 'C3 · AI first answer', 'C3 · AI after feedback', 'C3 · human final'], [{ label: 'Correct', color: [HITL_COLORS[1], '#a78bfa', '#8b5cf6', HITL_COLORS[2]], data: loopBars.map(P), n: loopBars.map((x) => x.n) }], { max: 100, unit: '%', legend: false });
+  drawBar('r-wrong', L, [
+    { label: 'AI was right', color: '#94a3b8', data: H.ai_right.map((x) => P(x.accuracy)), n: H.ai_right.map((x) => x.accuracy.n) },
+    { label: 'AI was deliberately wrong', color: COLORS.reject, data: H.ai_wrong.map((x) => P(x.accuracy)), n: H.ai_wrong.map((x) => x.accuracy.n) }], { max: 100, unit: '%' });
+  drawBar('r-conf', L, [
+    { label: 'Confidence', color: '#cbd5e1', data: bc.map((c) => c.confidence_main.mean), n: bc.map((c) => c.confidence_main.n) },
+    { label: 'Accuracy', color: HITL_COLORS, data: bc.map((c) => P(c.main_final_accuracy)), n: bc.map((c) => c.main_final_accuracy.n) }], { max: 100, unit: '%' });
+  drawBar('r-effort', L, [{ label: 'Mental effort', color: HITL_COLORS, data: bc.map((c) => c.effort_main.mean), n: bc.map((c) => c.effort_main.n) }], { max: 9, decimals: 1, legend: false });
+  drawBar('r-time', L, [{ label: 'Minutes per problem', color: HITL_COLORS, data: bc.map((c) => (c.time_main_s.mean == null ? null : c.time_main_s.mean / 60)), n: bc.map((c) => c.time_main_s.n) }], { unit: ' min', decimals: 1, legend: false });
+  $('#r-bank').onchange = (e) => { filters.bank = e.target.value; studyResults(page); };
+  $('#r-data').onchange = (e) => { filters.data = e.target.value; studyResults(page); };
 }
 
 // ======================= Interventions =======================

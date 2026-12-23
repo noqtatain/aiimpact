@@ -22,7 +22,39 @@ const pooled = (rs) => {
   return { total, correct, value: pct(correct, total) };
 };
 
+// Human-in-the-loop design (C1 human only · C2 direct AI adoption · C3 human in the loop): what did the person add?
+function loopInterpretation(R) {
+  const by = (m) => R.rounds.find((r) => modeKey(r) === m && r.auto_total);
+  const own = by('solo'), direct = by('ai_only'), loop = by('hitl');
+  const v = (r) => (r ? pct(r.correct, r.auto_total) : null), c = (r) => (r ? `${r.correct}/${r.auto_total}` : '—');
+  const en = [], ar = [];
+  en.push(`Your observed accuracy was ${fmt(v(own))} working on your own (${c(own)}), ${fmt(v(direct))} when the AI's answer was used directly (${c(direct)}), and ${fmt(v(loop))} when you worked with the AI as the human in the loop (${c(loop)}).`);
+  ar.push(`كانت دقتك المرصودة ${fmt(v(own))} عند العمل وحدك (${c(own)})، و${fmt(v(direct))} عند اعتماد إجابة الذكاء الاصطناعي مباشرة (${c(direct)})، و${fmt(v(loop))} عند العمل مع الذكاء الاصطناعي بصفتك الإنسان ضمن الحلقة (${c(loop)}).`);
+  if (v(direct) != null && v(loop) != null) {
+    const d = v(loop) - v(direct);
+    en.push(d === 0 ? 'With you in the loop, accuracy was the same as using the AI\'s answer directly.'
+      : `With you in the loop, accuracy was ${Math.abs(d)} points ${d > 0 ? 'higher' : 'lower'} than using the AI's answer directly; this is a descriptive difference on a few questions, not a measured effect.`);
+    ar.push(d === 0 ? 'مع وجودك ضمن الحلقة كانت الدقة مساوية لاعتماد إجابة الذكاء الاصطناعي مباشرة.'
+      : `مع وجودك ضمن الحلقة كانت الدقة ${d > 0 ? 'أعلى' : 'أقل'} بمقدار ${Math.abs(d)} نقطة من اعتماد إجابة الذكاء الاصطناعي مباشرة؛ وهذا فرق وصفي على عدد قليل من الأسئلة وليس أثرًا مُقاسًا.`);
+  }
+  if (loop?.ai_scored) {
+    en.push(`In the human-in-the-loop round you had ${loop.feedback_rounds} feedback round${loop.feedback_rounds === 1 ? '' : 's'} with the AI. Its first answer was correct on ${loop.ai_first_correct} of ${loop.ai_scored} problems and, after your feedback, on ${loop.ai_after_correct}; it changed its recommendation on ${loop.ai_revised} problem${loop.ai_revised === 1 ? '' : 's'}.`);
+    ar.push(`في جولة الإنسان ضمن الحلقة أجريت ${loop.feedback_rounds} جولة ملاحظات مع الذكاء الاصطناعي. كانت إجابته الأولى صحيحة في ${loop.ai_first_correct} من ${loop.ai_scored} مسائل، وبعد ملاحظاتك في ${loop.ai_after_correct}؛ وغيّر توصيته في ${loop.ai_revised} مسألة.`);
+  }
+  const m = R.misled?.by_mode;
+  if (m && (m.ai_only.total || m.hitl.total)) {
+    const caught = m.hitl.total - m.hitl.followed;
+    en.push(`On the problems where the AI was deliberately wrong (see the debrief), the error reached your answer ${m.ai_only.followed} of ${m.ai_only.total} time${m.ai_only.total === 1 ? '' : 's'} when its answer was used directly, and you avoided it ${caught} of ${m.hitl.total} time${m.hitl.total === 1 ? '' : 's'} as the human in the loop.`);
+    ar.push(`في المسائل التي أخطأ فيها الذكاء الاصطناعي عمدًا (انظر رسالة التوضيح)، وصل الخطأ إلى إجابتك ${m.ai_only.followed} من ${m.ai_only.total} مرة عند اعتماد إجابته مباشرة، وتجنّبته ${caught} من ${m.hitl.total} مرة وأنت ضمن الحلقة.`);
+  }
+  const small = Math.min(...[own, direct, loop].filter(Boolean).map((r) => r.auto_total)) < 10;
+  return { version: 'deterministic-hitl-v1', en: en.concat(small ? ['Each way of working had only a few questions, so treat these descriptive results cautiously; they are not a ranking of ability.'] : []).join(' '),
+    ar: ar.concat(small ? ['كل طريقة عمل تضمنت عددًا قليلًا من الأسئلة، لذا فُسّر هذه النتائج الوصفية بحذر؛ وهي ليست تصنيفًا لقدرتك.'] : []).join(' '),
+    evidence: { own: v(own), direct: v(direct), loop: v(loop) } };
+}
+
 export function participantInterpretation(R) {
+  if (R.rounds.some((r) => ['ai_only', 'hitl'].includes(modeKey(r)))) return loopInterpretation(R);
   const rounds = R.rounds.filter((r) => r.auto_total);
   const noAI = pooled(rounds.filter((r) => r.condition === 1));
   const ai = pooled(rounds.filter((r) => r.condition !== 1));
@@ -87,7 +119,36 @@ export function participantInterpretation(R) {
   return { version: 'deterministic-v1', en: select(en).join(' '), ar: selectAr(ar).join(' '), evidence: { no_ai: noAI, ai, final, prompts, small_question_count: small } };
 }
 
+// Study-wide narrative for the human-in-the-loop design, from the paired within-person comparisons.
+function loopAggregate(summary, by_condition, completed) {
+  const H = summary.hitl, acc = (c) => by_condition.find((x) => x.condition === c)?.main_final_accuracy;
+  const P = (x) => (x?.mean == null ? '—' : `${Math.round(x.mean * 100)}%`), Q = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
+  // Sentence shape depends on the verdict, so "not testable" never reads as a comparison.
+  const cmp = (x, a, b, aAr, bAr) => {
+    const stats = `(${Q(x.mean_b)} vs ${Q(x.mean_a)}; paired sign test, n=${x.n}, ${x.better} better, ${x.worse} worse, ${x.same} tied${x.p == null ? '' : `, p=${x.p.toFixed(3)}`})`;
+    const statsAr = `(${Q(x.mean_b)} مقابل ${Q(x.mean_a)}؛ اختبار الإشارة المزدوج، n=${x.n}، ${x.better} تحسّن، ${x.worse} تراجع، ${x.same} تساوٍ${x.p == null ? '' : `، p=${x.p.toFixed(3)}`})`;
+    if (x.verdict === 'helped' || x.verdict === 'hurt') return [`Accuracy with ${b} was ${x.verdict === 'helped' ? 'higher' : 'lower'} than with ${a} ${stats}.`,
+      `كانت الدقة مع ${bAr} ${x.verdict === 'helped' ? 'أعلى' : 'أقل'} منها مع ${aAr} ${statsAr}.`];
+    if (x.verdict === 'unclear') return [`Accuracy with ${b} and with ${a} was not clearly different ${stats}.`, `لم تختلف الدقة بوضوح بين ${bAr} و${aAr} ${statsAr}.`];
+    return [`${b[0].toUpperCase()}${b.slice(1)} vs ${a}: not yet testable, too few participants differ ${stats}.`, `${bAr} مقابل ${aAr}: غير قابل للاختبار بعد، لقلة المشاركين الذين اختلفت نتائجهم ${statsAr}.`];
+  };
+  const N = H.negotiation;
+  const out = [
+    [`This summary covers ${completed} completed participant${completed === 1 ? '' : 's'}. Mean accuracy was ${P(acc(1))} for the human alone (C1), ${P(acc(2))} for direct AI adoption (C2) and ${P(acc(3))} with the human in the loop (C3).`,
+      `يشمل هذا الملخص ${completed} مشاركًا مكتملًا. بلغ متوسط الدقة ${P(acc(1))} للإنسان وحده (C1)، و${P(acc(2))} لاعتماد إجابة الذكاء الاصطناعي مباشرة (C2)، و${P(acc(3))} مع الإنسان ضمن الحلقة (C3).`],
+    cmp(H.hitl_vs_ai_only.accuracy, 'direct AI adoption', 'the human in the loop', 'اعتماد الذكاء الاصطناعي مباشرة', 'الإنسان ضمن الحلقة'),
+    cmp(H.hitl_vs_human.accuracy, 'the human alone', 'the human in the loop', 'الإنسان وحده', 'الإنسان ضمن الحلقة'),
+  ];
+  if (N.n) out.push([`Within C3, the AI's first answer was correct ${Q(N.ai_direct.mean)} of the time, ${Q(N.ai_after.mean)} after the human's feedback, and the human's final answer ${Q(N.human_final.mean)}; feedback led the AI to correct ${N.ai_fixed} answer${N.ai_fixed === 1 ? '' : 's'} and away from ${N.ai_broke} correct one${N.ai_broke === 1 ? '' : 's'} (${N.n} items).`,
+    `داخل C3 كانت إجابة الذكاء الاصطناعي الأولى صحيحة بنسبة ${Q(N.ai_direct.mean)}، وبعد ملاحظات الإنسان ${Q(N.ai_after.mean)}، وإجابة الإنسان النهائية ${Q(N.human_final.mean)}؛ وأدّت الملاحظات إلى تصحيح ${N.ai_fixed} إجابة وإبعاده عن ${N.ai_broke} إجابة صحيحة (${N.n} سؤالًا).`]);
+  const w = (c) => H.ai_wrong.find((x) => x.condition === c)?.accuracy;
+  if (w(2)?.n && w(3)?.n) out.push([`When the AI was deliberately wrong, final accuracy was ${P(w(2))} with direct adoption and ${P(w(3))} with the human in the loop.`,
+    `عندما أخطأ الذكاء الاصطناعي عمدًا، بلغت الدقة النهائية ${P(w(2))} مع الاعتماد المباشر و${P(w(3))} مع الإنسان ضمن الحلقة.`]);
+  return { en: out.map((x) => x[0]).join(' '), ar: out.map((x) => x[1]).join(' '), completed, generated_at: new Date().toISOString() };
+}
+
 export function aggregateInterpretation({ summary, by_condition, kpis }) {
+  if (summary.hitl?.design === 'hitl3') return loopAggregate(summary, by_condition, summary.per_person.filter((p) => p.status === 'completed').length);
   const completed = summary.per_person.filter((p) => p.status === 'completed').length;
   const withAI = summary.with_ai;
   const c = by_condition.filter((x) => x.condition > 1 && x.main_final_accuracy.mean != null);

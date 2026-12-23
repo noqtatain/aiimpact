@@ -280,6 +280,9 @@ export function results(p) {
       initial_auto_total: initial.length, initial_correct: initial.reduce((a, r) => a + r.auto_score_initial, 0),
       avg_time_s: rs.length ? rs.reduce((a, r) => a + r.time_total_ms, 0) / rs.length / 1000 : null,
       prompts: rs.reduce((a, r) => a + r.prompts, 0), ai_revised: rs.filter((r) => r.mode === 'hitl' && r.ai_answer_final && r.ai_answer && r.ai_answer_final !== r.ai_answer).length,
+      // Human in the loop: the AI's first answer vs its answer after the person's feedback (auto-scored).
+      ai_scored: rs.filter((r) => r.auto_score_ai != null).length, ai_first_correct: rs.reduce((a, r) => a + (r.auto_score_ai ?? 0), 0),
+      ai_after_correct: rs.reduce((a, r) => a + (r.auto_score_ai_final ?? r.auto_score_ai ?? 0), 0),
       feedback_rounds: rs.filter((r) => r.mode === 'hitl').reduce((a, r) => a + r.followups, 0),
       total_time_s: rs.reduce((a, r) => a + (r.time_total_ms || 0), 0) / 1000, open_items: rs.filter((r) => r.answer_type === 'open').length,
       avg_effort: eff.length ? eff.reduce((a, r) => a + r.mental_effort, 0) / eff.length : null,
@@ -295,7 +298,9 @@ export function results(p) {
       independent: sum(rows.filter((r) => r.phase === 'final' && r.round === i + 1)) })),
     final: sum(rows.filter((r) => r.phase === 'final')),
     // Rounds where the AI was deliberately wrong and the participant consulted it.
-    misled: { total: misled.length, followed: misled.filter((r) => r.final_answer === r.ai_planted_answer).length },
+    misled: { total: misled.length, followed: misled.filter((r) => r.final_answer === r.ai_planted_answer).length,
+      by_mode: Object.fromEntries(['ai_only', 'hitl'].map((m) => { const M = misled.filter((r) => r.mode === m);
+        return [m, { total: M.length, followed: M.filter((r) => r.final_answer === r.ai_planted_answer).length }]; })) },
     revisions: { total: revised.length, fixed: revised.filter((r) => !r.auto_score_initial && r.auto_score_final).length,
       broke: revised.filter((r) => r.auto_score_initial && !r.auto_score_final).length },
     self_estimate: p.self_estimate, self_estimate_total: p.self_estimate_total,

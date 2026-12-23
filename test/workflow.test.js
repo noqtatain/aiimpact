@@ -362,12 +362,16 @@ test('Software Architecture draft bank (human-in-the-loop design): pilot-only ac
       s = (await c.post('/api/p/self-estimate', { estimate: 15 })).body;
       assert.equal(s.screen, 'complete');
       assert.ok(s.debrief, 'debrief shown after meeting misleading AI');
+      assert.match(s.interpretation.en, /human in the loop/i, 'personal summary written for the 3-condition design');
+      assert.match(s.interpretation.en, /feedback round/);
+      assert.ok(s.interpretation.ar.length > 50);
     }
     assert.ok(formOrders.every((f) => f.length === 3));
     assert.notDeepEqual(formOrders[5], formOrders[6], 'set rotation moves on after the 6 condition orders');
 
     const an = (await admin.get(`/api/admin/analytics?bank=${sa.id}&data=all`)).body;
     assert.equal(an.design, 'hitl3');
+    assert.match(an.interpretation.en, /Mean accuracy was .* for the human alone \(C1\)/, 'study-wide summary for the 3-condition design');
     assert.deepEqual(an.by_condition.map((c) => c.condition), [1, 2, 3]);
     const H = an.summary.hitl;
     assert.equal(H.design, 'hitl3');
