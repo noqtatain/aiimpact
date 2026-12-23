@@ -1,6 +1,6 @@
 // Development/demo seed: staff accounts, the standard 0–4 rubric and SAMPLE tasks.
 // It never creates participant responses: dashboards only ever show data that was really collected.
-import { one, run, tx } from './db.js';
+import { one, run, tx, getSetting, setSetting } from './db.js';
 import { hashSecret, randomCode } from './auth.js';
 import { pathToFileURL } from 'node:url';
 import { importBanks } from './banks.js';
@@ -61,6 +61,10 @@ export function insertTasks(list = TASKS) {
 
 export function seed({ quiet = false } = {}) {
   importBanks(); // idempotent: adds new draft banks, never changes existing data
+  // The study runs only the 3-stage human-in-the-loop design: a database still pointing at a 4-condition (classic)
+  // bank is switched to the newest 3-stage bank. Nobody's data is touched.
+  const loop = one(`SELECT id FROM banks WHERE design = 'hitl3' ORDER BY imported_at DESC LIMIT 1`);
+  if (loop && one('SELECT design FROM banks WHERE id = ?', getSetting('active_bank'))?.design !== 'hitl3') setSetting('active_bank', loop.id);
   if (one('SELECT COUNT(*) AS n FROM users').n > 0) {
     // Lets the host's ADMIN_PASSWORD env var set or reset the admin password on any restart.
     if (process.env.ADMIN_PASSWORD) run(`UPDATE users SET password_hash = ? WHERE role = 'admin' AND username = 'admin'`, hashSecret(process.env.ADMIN_PASSWORD));
@@ -87,5 +91,5 @@ export function seed({ quiet = false } = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (!seed()) console.log('Database already has users; nothing seeded. Delete data/study.db to start fresh.');
+  if (!seed()) console.log('Database already has users; nothing seeded. Delete ~/aiimpact-data/study.db (or DB_FILE) to start fresh.');
 }

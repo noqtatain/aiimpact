@@ -1,9 +1,16 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, existsSync, copyFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 
-const file = process.env.DB_FILE || path.resolve('data/study.db');
+// The database must live OUTSIDE the app folder: hosts such as Hostinger replace that folder on every redeploy,
+// which would wipe all study data. Default: ~/aiimpact-data/study.db (override with DB_FILE). A database left in
+// the old place (./data/study.db) is copied there once, never deleted.
+const legacy = path.resolve('data/study.db');
+const file = process.env.DB_FILE || path.join(homedir(), 'aiimpact-data', 'study.db');
 if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
+if (!process.env.DB_FILE && !existsSync(file) && existsSync(legacy))
+  for (const ext of ['', '-wal', '-shm']) if (existsSync(legacy + ext)) copyFileSync(legacy + ext, file + ext);
 
 export const db = new DatabaseSync(file);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
@@ -300,7 +307,7 @@ export const DEFAULT_SETTINGS = {
   record_ai_decision_conditions_2_3: true,// ask accept/modify/reject on final submit if AI was used
   study_design: 'within',                 // 'within': every participant does all 4 conditions (one per round, Latin square)
                                           // 'between': each participant is assigned ONE condition (balanced, or pre-assigned by admin)
-  active_bank: 'sample',                  // question bank new participants start on (change via Admin → Settings → Question banks)
+  active_bank: 'SA-DRAFT-0.1',            // question bank new participants start on: the 3-stage human-in-the-loop bank
   participant_access: 'name',             // 'name': join by typing a name | 'code': admin-issued anonymous ID + access key (no names stored)
   ai_provider: 'mock',                    // 'anthropic' | 'mock' (development only)
   ai_model: 'claude-opus-5-5',

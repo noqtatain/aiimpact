@@ -1,6 +1,6 @@
 // Research administrator console.
 import { api, html, raw, mount, $, $$, busy, toast, dialog, confirmBox, LOGO, dt, pct, num, secs,
-  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=5';
+  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=6';
 
 let root, me, charts = [], designs = {};
 const ICON = (d) => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
@@ -575,7 +575,7 @@ function banksCard(B) {
         ${b.info?.status && html`<div class="small muted" style="max-width:46ch">${b.info.status}</div>`}</td>
       <td>${b.status === 'frozen' ? html`<span class="badge good">Reviewed &amp; frozen</span>` : html`<span class="badge warn">Draft</span>`}</td>
       <td class="num">${b.main_tasks}</td><td class="num">${b.independent_tasks}</td><td class="num">${b.participants}</td>
-      <td class="num" style="white-space:nowrap">${b.id !== B.active && html`<button class="btn btn-ghost btn-sm" data-activate="${b.id}">${b.status === 'draft' && b.id !== 'sample' ? 'Use for pilot…' : 'Activate'}</button>`}
+      <td class="num" style="white-space:nowrap">${b.id !== B.active && b.design === 'hitl3' && html`<button class="btn btn-ghost btn-sm" data-activate="${b.id}">${b.status === 'draft' && b.id !== 'sample' ? 'Use for pilot…' : 'Activate'}</button>`}
         ${b.status === 'draft' && b.id !== 'sample' && html` <button class="btn btn-ghost btn-sm" data-freeze="${b.id}">Mark reviewed…</button>`}</td></tr>`)}
     </tbody></table></div>
     <p class="small muted" style="margin:.75rem 0 0">A draft bank is not expert-reviewed or piloted. Use it only for pilot testing, then revise the items, and mark it reviewed (frozen) before the real study.</p></div>`;

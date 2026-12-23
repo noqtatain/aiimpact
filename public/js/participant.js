@@ -1,6 +1,6 @@
 // Participant journey. The server's /api/p/state decides the screen; this file only renders it.
-import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, tm, formData, logout } from './core.js?v=5';
-import { resultsView, drawResults } from './results.js?v=5';
+import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, tm, formData, logout } from './core.js?v=6';
+import { resultsView, drawResults } from './results.js?v=6';
 
 let root, timer, lastKey;
 const drafts = new Map(); // unsent answers survive re-renders (e.g. after an AI reply)

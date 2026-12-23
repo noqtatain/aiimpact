@@ -8,6 +8,8 @@ const { app } = await import('../server/index.js');
 const { seed } = await import('../server/seed.js');
 const { williamsOrders } = await import('../server/experiment.js');
 const creds = seed({ quiet: true });
+// The live study runs the 3-stage bank; the older tests below exercise the retired 4-condition sample bank on purpose.
+(await import('../server/db.js')).setSetting('active_bank', 'sample');
 
 let server, base;
 before(async () => { server = app.listen(0); await new Promise((r) => server.once('listening', r)); base = `http://localhost:${server.address().port}`; });
@@ -82,6 +84,13 @@ async function playRound(c, s, condition, seen = new Set()) {
   }
   return s;
 }
+
+test('fresh install: new participants get the 3-stage human-in-the-loop design', async () => {
+  const { DEFAULT_SETTINGS } = await import('../server/db.js');
+  assert.equal(DEFAULT_SETTINGS.active_bank, 'SA-DRAFT-0.1');
+  const { designOf } = await import('../server/experiment.js');
+  assert.equal(designOf(DEFAULT_SETTINGS.active_bank), 'hitl3');
+});
 
 test('Williams orders: every condition once per position', () => {
   const o = williamsOrders();

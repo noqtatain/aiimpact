@@ -314,6 +314,8 @@ A.get('/banks', (_req, res) => res.json({ active: getSetting('active_bank'), ban
 A.post('/banks/active', (req, res) => {
   const b = one('SELECT * FROM banks WHERE id = ?', String(req.body?.bank ?? ''));
   if (!b) throw new Rule('Unknown question bank.', 404);
+  // Participants only ever get the 3-stage design. (Automated tests may still exercise the retired 4-condition bank.)
+  if (b.design !== 'hitl3' && !process.env.NODE_TEST_CONTEXT) throw new Rule('The 4-condition design is retired: only 3-stage human-in-the-loop banks can be activated.', 400);
   if (b.status === 'draft' && b.id !== 'sample' && req.body?.confirm !== 'PILOT')
     throw new Rule('This bank is a DRAFT (not expert-reviewed or piloted). Type PILOT to use it for pilot testing only.', 400);
   const from = getSetting('active_bank');

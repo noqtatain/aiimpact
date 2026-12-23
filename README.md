@@ -25,7 +25,7 @@ To use a real model, set `ANTHROPIC_API_KEY` in the server environment, then in 
 | Layer | Choice | Why |
 |---|---|---|
 | Server | Node 22 + Express 5 | Small, boring, one process |
-| Database | SQLite via built-in `node:sqlite` (`data/study.db`) | ~120 participants; one file to back up; no extra service |
+| Database | SQLite via built-in `node:sqlite` (`~/aiimpact-data/study.db`, outside the app folder so redeploys never wipe it; override with `DB_FILE`) | ~120 participants; one file to back up; no extra service |
 | Frontend | Vanilla ES modules, no build step; Chart.js served locally | No third-party requests from participants' browsers |
 | AI | `@anthropic-ai/sdk` behind a provider map (`server/ai.js`) | Add a provider = add one function |
 | Export | CSV / XLSX (ExcelJS) / JSON | Python, R, SPSS |
