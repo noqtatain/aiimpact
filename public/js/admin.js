@@ -1,6 +1,6 @@
 // Research administrator console.
 import { api, html, raw, mount, $, $$, busy, toast, dialog, confirmBox, LOGO, dt, pct, num, secs,
-  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=9';
+  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=10';
 
 let root, me, charts = [], designs = {};
 const ICON = (d) => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);

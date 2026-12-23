@@ -1,7 +1,7 @@
-import { api, html, mount, $, busy, LOGO, formData, staffView, ANALYTICS_LINK } from './core.js?v=9';
-import { participantApp } from './participant.js?v=9';
-import { adminApp } from './admin.js?v=9';
-import { evaluatorApp } from './evaluator.js?v=9';
+import { api, html, mount, $, busy, LOGO, formData, staffView, ANALYTICS_LINK } from './core.js?v=10';
+import { participantApp } from './participant.js?v=10';
+import { adminApp } from './admin.js?v=10';
+import { evaluatorApp } from './evaluator.js?v=10';
 
 const app = $('#app');
 
@@ -66,7 +66,7 @@ async function login(as = location.hash === '#/staff' ? 'staff' : 'participant',
         </form>
         <div class="welcome-notes" aria-label="Study features"><span>✦ No account</span><span>⌁ Progress saved</span><span>◌ Research study</span></div>
         <p class="small" style="margin:1.5rem 0 0;text-align:center"><a href="#/staff" class="muted">Research staff sign in</a></p>` : html`<h2>Staff sign in</h2>
-        <p class="muted small">Administrators and human evaluators.</p>
+        <p class="muted small">Administrators and human evaluators. Participants: enter your name to take the study.</p>
         <form id="login-form" novalidate>
           <div class="field"><label for="u">Username</label><input id="u" name="username" type="text" autocomplete="username" required autocapitalize="none"></div>
           <div id="login-err" class="alert bad" hidden role="alert"></div>
@@ -88,9 +88,17 @@ async function login(as = location.hash === '#/staff' ? 'staff' : 'participant',
     err.hidden = true;
     busy(e.submitter, async () => {
       try {
-        await api('POST', as === 'participant' && !byCode ? '/api/join' : '/api/login', { ...formData(form), as });
+        let role = as;
+        if (as === 'participant' && !byCode) await api('POST', '/api/join', formData(form));
+        else await api('POST', '/api/login', { ...formData(form), as }).catch(async (x) => {
+          // A name that is not a staff account on the staff form: sign them in as a participant (anyone may take the study).
+          if (as !== 'staff' || byCode || x.message !== 'Username not recognised.') throw x;
+          history.replaceState(null, '', '/');   // participant context (sid cookie), so an existing study session resumes
+          await api('POST', '/api/join', { name: formData(form).username });
+          role = 'participant';
+        });
         // Staff land on the requested page (or Study results); participants on the study.
-        if (as === 'participant') location.hash = '';
+        if (role === 'participant') { history.replaceState(null, '', '/'); location.hash = ''; }
         else if (location.hash === '#/staff') history.replaceState(null, '', '#/results');
         boot();
       } catch (x) { err.textContent = x.message; err.hidden = false; }

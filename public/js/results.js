@@ -1,5 +1,5 @@
 // Participant's personal results: headline tiles, plain-language findings, four simple charts, full table.
-import { html } from './core.js?v=9';
+import { html } from './core.js?v=10';
 
 // Labels by how a round was worked (mode); rounds from before modes existed map from the classic condition number.
 const modeOf = (r) => r.mode ?? { 1: 'solo', 2: 'ai_free', 3: 'attempt_ai', 4: 'attempt_ai_review' }[r.condition];
