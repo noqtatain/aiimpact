@@ -1,7 +1,7 @@
-import { api, html, mount, $, busy, LOGO, formData } from './core.js?v=7';
-import { participantApp } from './participant.js?v=7';
-import { adminApp } from './admin.js?v=7';
-import { evaluatorApp } from './evaluator.js?v=7';
+import { api, html, mount, $, busy, LOGO, formData } from './core.js?v=8';
+import { participantApp } from './participant.js?v=8';
+import { adminApp } from './admin.js?v=8';
+import { evaluatorApp } from './evaluator.js?v=8';
 
 const app = $('#app');
 

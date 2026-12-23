@@ -1,5 +1,5 @@
 // Human evaluator: blind rubric scoring of assigned answers.
-import { api, html, raw, mount, $, busy, toast, LOGO, dt, logout } from './core.js?v=7';
+import { api, html, raw, mount, $, busy, toast, LOGO, dt, logout } from './core.js?v=8';
 
 let root, me;
 
