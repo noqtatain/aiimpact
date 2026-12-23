@@ -334,13 +334,22 @@ test('Software Architecture draft bank (human-in-the-loop design): pilot-only ac
               assert.ok(s.ai.answer, 'the AI answered the full problem before the participant acts');
               assert.equal(s.ai.available, false, 'no chatting: the AI answer is taken as-is');
               assert.equal((await c.post('/api/p/ai', { prompt: 'why?' })).status, 403);
-              const aiAnswer = s.ai.answer;
-              s = (await c.post('/api/p/final', { answer: opt, mental_effort: 4, confidence: 60 })).body; // no justification needed
+              const aiAnswer = s.ai.answer, rid = s.response.id;
+              assert.equal((await c.post('/api/p/final', { mental_effort: 4, confidence: 60 })).status, 400, 'the participant chooses the answer themselves');
+              // First item: the participant departs from the instruction; afterwards they adopt the AI's answer as instructed.
+              const pick = m === 1 ? opt : aiAnswer;
+              s = (await c.post('/api/p/final', { answer: pick, mental_effort: 4, confidence: 60 })).body; // no justification needed
               const mine = (await admin.get(`/api/admin/participants/${(await admin.get('/api/admin/participants')).body.find((p) => p.display_name === 'Pilot 0').id}`)).body;
-              const row = mine.responses.find((r) => r.final_answer && r.mode === 'ai_only' && r.ai_answer === aiAnswer);
-              assert.equal(row?.final_answer, aiAnswer, 'AI answer submitted unchanged');
-              assert.equal(row.justification_source, 'ai', 'the AI\'s explanation is recorded as an AI-generated justification');
-              assert.ok(row.justification_final?.includes('Final answer'));
+              const row = mine.responses.find((r) => r.id === rid);
+              assert.equal(row.final_answer, pick);
+              if (m === 1) {
+                assert.notEqual(pick, aiAnswer);
+                assert.deepEqual([row.ai_decision, row.answer_changed, row.justification_source], ['reject', 1, null], 'departure from the AI answer is recorded');
+              } else {
+                assert.deepEqual([row.ai_decision, row.answer_changed], ['accept', 0], 'adoption of the AI answer is recorded');
+                assert.equal(row.justification_source, 'ai', 'the AI\'s explanation is recorded as an AI-generated justification');
+                assert.ok(row.justification_final?.includes('Final answer'));
+              }
               continue;
             }
             if (s.mode === 'hitl') {

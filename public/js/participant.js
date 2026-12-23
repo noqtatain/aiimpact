@@ -1,6 +1,6 @@
 // Participant journey. The server's /api/p/state decides the screen; this file only renders it.
-import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, tm, formData, logout } from './core.js?v=6';
-import { resultsView, drawResults } from './results.js?v=6';
+import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, tm, formData, logout } from './core.js?v=7';
+import { resultsView, drawResults } from './results.js?v=7';
 
 let root, timer, lastKey;
 const drafts = new Map(); // unsent answers survive re-renders (e.g. after an AI reply)
@@ -189,7 +189,7 @@ function banner(s) {
   const { step } = s.response;
   if (s.independent_check) return html`<div class="mode-banner mode-noai">⛔ Independent check: answer on your own. No AI assistance is available for these questions.</div>`;
   if (s.phase === 'final') return html`<div class="mode-banner mode-noai">⛔ Final assessment: work independently. No AI assistance is available.</div>`;
-  if (s.mode === 'ai_only') return html`<div class="mode-banner mode-ai">🤖 Direct AI adoption: the AI has answered this problem with its justification. Its answer is submitted as it is; then say how sure you are that it is right.</div>`;
+  if (s.mode === 'ai_only') return html`<div class="mode-banner mode-ai">🤖 Direct AI adoption: the AI has answered this problem with its justification. Select the AI's answer, unchanged, as your answer; then say how sure you are that it is right.</div>`;
   if (s.mode === 'hitl' && step === 'ai') return html`<div class="mode-banner mode-ai">🔁 Human in the loop: the AI has given a first answer and asked you questions. Answer them, give it feedback and ask it to revise, at least ${s.ai.followups.required} times, before you review its answer.</div>`;
   if (s.mode === 'hitl' && step === 'final') return html`<div class="mode-banner mode-final">✓ Your decision: keep, correct or change the AI's answer, and justify your final choice.</div>`;
   if (step === 'initial') return html`<div class="mode-banner mode-independent">✎ Independent attempt: work on your own. The AI assistant is not available yet.</div>`;
@@ -295,7 +295,7 @@ function workArea(s) {
           <button class="btn btn-primary" type="submit">Submit evaluation</button></form>`;
     case 'final':
       return html`${initial}${['ai_only', 'hitl'].includes(s.mode) && aiAnswerBox(s)}<form id="f-final" style="margin-top:${initial ? '1rem' : '0'}">
-        ${s.mode === 'ai_only' ? answerInput(t, `${k}:final`, s.ai.answer, s.ai.answer ? 'Answer to submit (the AI\'s answer, unchanged)' : 'Select the option the AI recommended', !!s.ai.answer)
+        ${s.mode === 'ai_only' ? answerInput(t, `${k}:final`, '', 'Choose your answer (as instructed: the AI\'s answer, unchanged)')
           : s.mode === 'hitl' ? answerInput(t, `${k}:final`, s.ai.answer, '5 · Your final decision (the decision is yours: keep or change the AI\'s choice)')
           : answerInput(t, `${k}:final`, r.initial_answer, s.phase === 'final' ? 'Your answer' : r.initial_answer != null ? 'Your final answer (edit your initial answer if you wish)' : 'Your answer')}
         ${justifyInput(s, `${k}:final`, r.initial_justification)}

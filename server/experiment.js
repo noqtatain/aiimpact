@@ -532,13 +532,13 @@ export function submitFinal(userId, { answer, mental_effort, ai_decision, confid
   const { task, r } = active(userId);
   if (r.step !== 'final') throw new Rule('A final answer is not expected at this step.');
   const mode = modeOf(r);
-  // AI only: the AI's own choice is submitted as-is (the participant cannot change it). If its reply named
-  // no option, the participant records the option the AI recommended.
-  const a = mode === 'ai_only' && r.ai_answer ? r.ai_answer : cleanAnswer(task, answer);
+  // Direct AI adoption: the participant is instructed to submit the AI's answer unchanged, but chooses it
+  // themselves; whether they adopted it is recorded (ai_decision accept / reject, answer_changed).
+  const a = cleanAnswer(task, answer);
   if (AUTO_MODES.includes(mode) && !one(`SELECT 1 FROM ai_interactions WHERE response_id = ? AND step = 'auto' AND response_text IS NOT NULL`, r.id))
     throw new Rule('The AI has not answered this problem yet. Please wait or reload the page.');
   // AI only: the justification on record is the AI's own explanation (source 'ai'); otherwise the participant's.
-  const aiText = mode === 'ai_only' && task.justify
+  const aiText = mode === 'ai_only' && task.justify && a === r.ai_answer
     ? one(`SELECT response_text FROM ai_interactions WHERE response_id = ? AND step = 'auto' AND response_text IS NOT NULL ORDER BY id DESC LIMIT 1`, r.id)?.response_text : null;
   const just = aiText ?? cleanJustification(task, justification, mode);
   const source = aiText ? 'ai' : just ? 'participant' : null;
@@ -550,14 +550,14 @@ export function submitFinal(userId, { answer, mental_effort, ai_decision, confid
   }
   let decision = r.ai_decision;
   const usedAI = one('SELECT COUNT(*) AS n FROM ai_interactions WHERE response_id = ? AND error IS NULL', r.id).n > 0;
-  if (mode === 'ai_only') decision = 'accept';
+  if (mode === 'ai_only') decision = r.ai_answer == null ? null : a === r.ai_answer ? 'accept' : 'reject';
   if (['ai_free', 'attempt_ai'].includes(mode) && usedAI && getSetting('record_ai_decision_conditions_2_3')) {
     if (!ENUMS.decision.includes(ai_decision)) throw new Rule('Please say whether you accepted, modified or rejected the AI suggestion.', 400);
     decision = ai_decision;
   }
   const t = now();
   // "Changed" compares with the participant's own first answer, or (human in the loop) with the AI's answer.
-  const base = r.initial_answer ?? (mode === 'hitl' ? r.ai_answer : null);
+  const base = r.initial_answer ?? (AUTO_MODES.includes(mode) ? r.ai_answer : null);
   const hasInitial = base != null;
   run(`UPDATE responses SET final_answer = ?, justification_final = ?, justification_source = ?, final_submitted_at = ?, time_total_ms = ?, attempts = attempts + 1,
        answer_changed = ?, edit_distance = ?, ai_decision = ?, mental_effort = ?, auto_score_final = ?, confidence_final = ?, step = 'done' WHERE id = ?`,
