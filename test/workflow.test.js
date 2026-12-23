@@ -16,11 +16,12 @@ before(async () => { server = app.listen(0); await new Promise((r) => server.onc
 after(() => server.close());
 
 function client() {
-  let cookie = '';
-  const call = async (method, url, body) => {
-    const res = await fetch(base + url, { method, headers: { 'content-type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined });
+  const jar = new Map(); // a browser's cookie jar: participant (sid) and staff (ssid) sessions side by side
+  const call = async (method, url, body, extra = {}) => {
+    const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+    const res = await fetch(base + url, { method, headers: { 'content-type': 'application/json', cookie, ...extra }, body: body ? JSON.stringify(body) : undefined });
     const set = res.headers.get('set-cookie');
-    if (set) cookie = set.split(';')[0];
+    if (set) { const [k, v] = set.split(';')[0].split('='); if (v) jar.set(k, v); else jar.delete(k); }
     const type = res.headers.get('content-type') || '';
     return { status: res.status, body: type.includes('json') ? await res.json() : await res.text() };
   };
@@ -113,8 +114,17 @@ test('name-only entry creates one UUID participant session; participants cannot 
   const state = await c.get('/api/p/state');
   assert.equal(state.body.participant_id, created.body.participant_id);
   assert.equal((await c.post('/api/p/start')).status, 409, 'cannot skip consent');
-  assert.equal((await c.get('/api/admin/analytics')).status, 403);
-  assert.equal((await c.get('/api/eval/queue')).status, 403);
+  assert.equal((await c.get('/api/admin/analytics')).status, 401, 'a participant session is not a staff session');
+  assert.equal((await c.get('/api/eval/queue')).status, 401);
+  // Same browser: the researcher opens the analytics in another tab and signs in as staff mid-study.
+  assert.equal((await c.post('/api/login', { username: 'admin' })).status, 200);
+  assert.equal((await c.get('/api/admin/analytics?data=all')).status, 200, 'staff tab works');
+  assert.equal((await c.get('/api/p/state')).body.participant_id, created.body.participant_id, 'the study session is untouched');
+  assert.equal((await c.call('GET', '/api/me', null, { 'x-staff': '1' })).body.role, 'admin');
+  assert.equal((await c.get('/api/me')).body.role, 'participant');
+  await c.call('POST', '/api/logout', {}, { 'x-staff': '1' });
+  assert.equal((await c.get('/api/admin/analytics')).status, 401, 'staff signed out');
+  assert.equal((await c.get('/api/p/state')).status, 200, 'participant still signed in');
   assert.equal((await client().get('/api/p/state')).status, 401);
   assert.equal((await client().post('/api/login', { username: 'P-XXXXXX', password: '' })).status, 401);
 });

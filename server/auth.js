@@ -35,11 +35,16 @@ function readCookie(req, name) {
   }
 }
 
-export const sessionCookie = (token, secure, hours = SESSION_HOURS) =>
-  `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${hours * 3600}${secure ? '; Secure' : ''}`;
+// Staff and participants have separate session cookies, so a researcher can open the analytics in another tab
+// while taking the study without ending the participant session. Staff context: staff APIs, or the staff UI
+// (which sends x-staff: 1).
+export const isStaffReq = (req) => /^\/api\/(admin|eval)\//.test(req.path) || req.get('x-staff') === '1';
+export const cookieName = (staff) => (staff ? 'ssid' : 'sid');
+export const sessionCookie = (token, secure, hours = SESSION_HOURS, staff = false) =>
+  `${cookieName(staff)}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${hours * 3600}${secure ? '; Secure' : ''}`;
 
 export function loadUser(req, _res, next) {
-  req.token = readCookie(req, 'sid');
+  req.token = readCookie(req, cookieName(isStaffReq(req)));
   if (req.token) {
     req.user = one(`SELECT u.id, u.role, u.username FROM sessions s JOIN users u ON u.id = s.user_id
                     WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`, sha(req.token), now());

@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { one, all, run, now, tx, audit, allSettings, setSetting, getSetting, DEFAULT_SETTINGS, INTERVENTION_CODES } from './db.js';
-import { hashSecret, verifySecret, randomCode, createSession, destroySession, sessionCookie, loadUser, requireRole,
+import { hashSecret, verifySecret, randomCode, createSession, destroySession, sessionCookie, loadUser, requireRole, isStaffReq, cookieName,
   loginThrottled, noteLoginFailure, clearLoginFailures } from './auth.js';
 import * as X from './experiment.js';
 import { providers, credentialsConfigured } from './ai.js';
@@ -43,7 +43,7 @@ const PARTICIPANT_HOURS = 24 * 30;
 // What the entry page needs to know before anyone signs in.
 // Public landing page: the study's title and introduction (step 1 of the participant journey).
 app.get('/api/public-config', (_req, res) => res.json({ participant_access: getSetting('participant_access'), study_title: getSetting('study_title'),
-  study_intro: getSetting('study_info'), demo: getSetting('ai_provider') === 'mock' }));
+  study_intro: getSetting('study_info'), demo: getSetting('ai_provider') === 'mock', analytics_link: getSetting('analytics_link') }));
 
 app.post('/api/join', (req, res) => {
   if (getSetting('participant_access') !== 'name') throw new Rule('Please sign in with the participant ID and access key you were given.', 403);
@@ -87,13 +87,13 @@ app.post('/api/login', (req, res) => {
     throw new Rule(asParticipant ? 'Participant ID or access key not recognised.' : 'Username not recognised.', 401);
   }
   clearLoginFailures(key);
-  res.set('Set-Cookie', sessionCookie(createSession(u.id, asParticipant ? PARTICIPANT_HOURS : undefined), secureCookies, asParticipant ? PARTICIPANT_HOURS : undefined));
+  res.set('Set-Cookie', sessionCookie(createSession(u.id, asParticipant ? PARTICIPANT_HOURS : undefined), secureCookies, asParticipant ? PARTICIPANT_HOURS : undefined, !asParticipant));
   if (!asParticipant) audit(u.id, 'login');
   res.json({ role: u.role, username: u.username });
 });
 app.post('/api/logout', (req, res) => {
   destroySession(req.token);
-  res.set('Set-Cookie', 'sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0').json({ ok: true });
+  res.set('Set-Cookie', `${cookieName(isStaffReq(req))}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`).json({ ok: true });
 });
 app.get('/api/me', (req, res) => res.json(req.user ? { role: req.user.role, username: req.user.username } : null));
 

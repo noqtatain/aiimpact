@@ -1,12 +1,17 @@
-import { api, html, mount, $, busy, LOGO, formData } from './core.js?v=8';
-import { participantApp } from './participant.js?v=8';
-import { adminApp } from './admin.js?v=8';
-import { evaluatorApp } from './evaluator.js?v=8';
+import { api, html, mount, $, busy, LOGO, formData, staffView, ANALYTICS_LINK } from './core.js?v=9';
+import { participantApp } from './participant.js?v=9';
+import { adminApp } from './admin.js?v=9';
+import { evaluatorApp } from './evaluator.js?v=9';
 
 const app = $('#app');
 
 async function boot() {
   const me = await api('GET', '/api/me').catch(() => null);
+  if (staffView()) {   // staff tab: analytics / admin / evaluation
+    if (me?.role === 'admin') return adminApp(app, me);
+    if (me?.role === 'evaluator') return evaluatorApp(app, me);
+    return login('staff');
+  }
   if (!me) return login();
   if (me.role === 'participant') return location.hash === '#/home' ? login('participant', true) : participantApp(app);
   if (me.role === 'admin') return adminApp(app, me);
@@ -32,6 +37,7 @@ async function login(as = location.hash === '#/staff' ? 'staff' : 'participant',
         <h1>${cfg.study_title ?? 'Research study'}</h1>
         <p class="brand-extra">${cfg.study_intro ?? ''}</p>
         ${cfg.demo && html`<p class="badge warn" style="margin-top:.5rem">DEMO MODE · simulated AI · not study data</p>`}
+        ${cfg.analytics_link && html`<p style="margin-top:.75rem">${ANALYTICS_LINK}</p>`}
       </div>
       <p class="small brand-extra" style="color:#8597b5">${byCode ? 'Your responses are stored under an anonymous participant ID. No names or contact details are collected.'
         : 'For analysis, responses are stored under an anonymous code. Your name is visible only to the research team and is never included in exported research data.'}</p>
@@ -66,7 +72,7 @@ async function login(as = location.hash === '#/staff' ? 'staff' : 'participant',
           <div id="login-err" class="alert bad" hidden role="alert"></div>
           <button class="btn btn-primary" style="width:100%;margin-top:.5rem" type="submit">Sign in</button>
         </form>
-        <p class="small" style="margin:1.5rem 0 0;text-align:center"><a href="#/" class="muted">← Back to participant entry</a></p>`}
+        <p class="small" style="margin:1.5rem 0 0;text-align:center"><a href="#/home" class="muted">← Back to participant entry</a></p>`}
       </div>
     </section>
   </div>`);
@@ -83,7 +89,9 @@ async function login(as = location.hash === '#/staff' ? 'staff' : 'participant',
     busy(e.submitter, async () => {
       try {
         await api('POST', as === 'participant' && !byCode ? '/api/join' : '/api/login', { ...formData(form), as });
-        location.hash = '';
+        // Staff land on the requested page (or Study results); participants on the study.
+        if (as === 'participant') location.hash = '';
+        else if (location.hash === '#/staff') history.replaceState(null, '', '#/results');
         boot();
       } catch (x) { err.textContent = x.message; err.hidden = false; }
     });

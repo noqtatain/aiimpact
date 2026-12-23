@@ -1,13 +1,14 @@
 // Shared helpers: API calls, safe templating, feedback, formatting.
 
+// Staff screens use hash routes (#/results, #/overview, #/a/3…); the participant study uses none (or #/home).
+// The two have separate sessions, so the analytics can be open in another tab during the study.
+export const staffView = () => !['', '#', '#/home'].includes(location.hash);
+
 export async function api(method, url, body) {
-  const res = await fetch(url, {
-    method, credentials: 'same-origin',
-    headers: body ? { 'content-type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const headers = { ...(body ? { 'content-type': 'application/json' } : {}), ...(staffView() ? { 'x-staff': '1' } : {}) };
+  const res = await fetch(url, { method, credentials: 'same-origin', headers, body: body ? JSON.stringify(body) : undefined });
   const data = (res.headers.get('content-type') || '').includes('json') ? await res.json() : null;
-  if (res.status === 401 && !url.startsWith('/api/login')) { location.hash = ''; location.reload(); }
+  if (res.status === 401 && !url.startsWith('/api/login')) { location.hash = staffView() ? '#/staff' : ''; location.reload(); }
   if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
   return data;
 }
@@ -95,6 +96,8 @@ export const condBadge = (c, design) => (c ? html`<span class="badge"><span clas
 export const STATUS = { registered: ['Not started', ''], consented: ['Consented', 'blue'], profiled: ['Profile done', 'blue'], main: ['Main tasks', 'warn'],
   final: ['Final assessment', 'warn'], completed: ['Completed', 'good'], withdrawn: ['Withdrawn', 'bad'] };
 export const statusBadge = (s) => html`<span class="badge ${STATUS[s]?.[1] || ''}">${STATUS[s]?.[0] || s}</span>`;
+// Shortcut to the study-wide analytics, opened in a new tab (staff sign-in there; the study session is untouched).
+export const ANALYTICS_LINK = html`<a class="btn btn-ghost btn-sm analytics-link" href="/#/results" target="_blank" rel="noopener" title="Study analytics: results of all participants (opens in a new tab)">📊 Analytics</a>`;
 export const LOGO = html`<span class="logo"><span class="logo-mark" aria-hidden="true">C</span><span>Human-in-the-Loop AI Study</span></span>`;
 
 export function download(filename, text, type = 'text/csv') {
@@ -108,6 +111,6 @@ export const formData = (form) => Object.fromEntries(new FormData(form).entries(
 
 export async function logout() {
   await api('POST', '/api/logout');
-  location.hash = '';
+  location.hash = staffView() ? '#/staff' : '';
   location.reload();
 }

@@ -298,6 +298,7 @@ export const DEFAULT_SETTINGS = {
   // Deliberately wrong AI answers (deception) are applied to real participants only once this is ticked in Settings.
   // Demo/mock sessions always get them, so the flow can be tested before approval.
   deception_approved: false,
+  analytics_link: true,                   // show the "Analytics" shortcut in the study header (opens staff analytics in a new tab; staff sign-in required)
   hitl_instructions_general: 'The study has three rounds of five Software Architecture problems. Each round uses a different way of working, which is explained at the start of the round: on your own, with the AI\'s answer used directly, and working together with the AI as the human in the loop. For every problem, read the scenario, choose the best option under its stated constraints, and (where asked) justify your choice and mention one trade-off. Accuracy and reasoning matter more than speed. Please work alone and do not use other websites, tools or AI services.',
   // Separate system prompts per condition (human-in-the-loop design). The problem text is appended automatically.
   ai_system_prompt_c2: 'You are an AI assistant answering a Software Architecture problem on your own. Analyse the scenario and its constraints, choose the single best option, and give a clear, technically precise justification in 3–6 sentences that names the key constraint and one trade-off.',

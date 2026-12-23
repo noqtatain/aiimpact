@@ -1,12 +1,13 @@
 // Participant journey. The server's /api/p/state decides the screen; this file only renders it.
-import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, tm, formData, logout } from './core.js?v=8';
-import { resultsView, drawResults } from './results.js?v=8';
+import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, ANALYTICS_LINK, tm, formData, logout } from './core.js?v=9';
+import { resultsView, drawResults } from './results.js?v=9';
 
-let root, timer, lastKey;
+let root, timer, lastKey, showAnalytics = false;
 const drafts = new Map(); // unsent answers survive re-renders (e.g. after an AI reply)
 
 export async function participantApp(el) {
   root = el;
+  showAnalytics = !!(await api('GET', '/api/public-config').catch(() => null))?.analytics_link;
   root.oninput = root.onchange = saveDraft;
   // Leaving the page during a task (e.g. to use another AI tool) is recorded as an integrity signal.
   document.onvisibilitychange = () => {
@@ -46,6 +47,7 @@ function shell(s, body, wide = false) {
       <div class="progress-bar" role="progressbar" aria-valuenow="${pr.pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pr.pct}%"></span></div>
     </div>`}
     <span class="badge" title="Anonymous research ID: ${s.code}" style="${ended ? 'margin-left:auto' : ''}">${s.name}</span>
+    ${showAnalytics && ANALYTICS_LINK}
     ${!ended && html`<button class="btn btn-ghost btn-sm" id="exit">Exit</button><button class="btn btn-ghost btn-sm" id="withdraw">Withdraw</button>`}
     ${ended && html`<button class="btn btn-ghost btn-sm" id="signout">Sign out</button>`}
   </div></header>

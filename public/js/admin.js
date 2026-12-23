@@ -1,6 +1,6 @@
 // Research administrator console.
 import { api, html, raw, mount, $, $$, busy, toast, dialog, confirmBox, LOGO, dt, pct, num, secs,
-  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=8';
+  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=9';
 
 let root, me, charts = [], designs = {};
 const ICON = (d) => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
@@ -511,6 +511,7 @@ async function settings(page) {
       <p class="section-label">Human-in-the-loop design: a separate system prompt per condition (the problem text is added automatically)</p>
       ${ta('ai_system_prompt_c2', 'C2 · Direct AI adoption system prompt', 3)}
       ${ta('ai_system_prompt_c3', 'C3 · Human-in-the-loop system prompt', 5, 'keep the rule that the AI only changes its answer for a valid technical reason')}
+      ${chk('analytics_link', 'Show the “📊 Analytics” shortcut in the study header (opens Study results in a new tab; staff sign-in required). Turn off for the real study.')}
       <div class="alert ${s.deception_approved ? 'warn' : 'info'}" style="margin:.5rem 0 1rem">${chk('deception_approved', 'Ethics approval obtained: apply the deliberately incorrect AI answers to real participants')}
         <div class="small">Until this is ticked, the AI answers designated items honestly for real participants. Demo (mock) sessions always get the incorrect answers, so the flow can be tested. The debrief text below explains them at the end.</div></div>
       <div class="row"><button type="button" class="btn btn-ghost btn-sm" id="ai-test">Test connection</button><span id="ai-test-out" class="small muted"></span></div>`)}

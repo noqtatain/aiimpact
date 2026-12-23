@@ -1,5 +1,5 @@
 // Human evaluator: blind rubric scoring of assigned answers.
-import { api, html, raw, mount, $, busy, toast, LOGO, dt, logout } from './core.js?v=8';
+import { api, html, raw, mount, $, busy, toast, LOGO, dt, logout } from './core.js?v=9';
 
 let root, me;
 
@@ -77,7 +77,7 @@ async function scoring(id) {
       await api('POST', `/api/eval/assignments/${id}`, { scores, comment: $('#comment').value });
       toast('Scores saved.');
       const next = (await api('GET', '/api/eval/queue')).find((x) => !x.completed_at);
-      location.hash = next ? `#/a/${next.id}` : '#/';
+      location.hash = next ? `#/a/${next.id}` : '#/queue';
     });
   };
 }
