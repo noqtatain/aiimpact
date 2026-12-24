@@ -1,6 +1,6 @@
 // Participant journey. The server's /api/p/state decides the screen; this file only renders it.
-import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, ANALYTICS_LINK, tm, formData, logout } from './core.js?v=10';
-import { resultsView, drawResults } from './results.js?v=10';
+import { api, html, raw, mount, $, $$, busy, toast, confirmBox, LOGO, ANALYTICS_LINK, tm, formData, logout } from './core.js?v=11';
+import { resultsView, drawResults } from './results.js?v=11';
 
 let root, timer, lastKey, showAnalytics = false;
 const drafts = new Map(); // unsent answers survive re-renders (e.g. after an AI reply)
@@ -290,6 +290,8 @@ function workArea(s) {
         <form id="f-eval">
           ${radios('agrees', 'Do you agree with the AI-generated answer?', { yes: 'Yes', partly: 'Partly', no: 'No' }, `${k}:eval`)}
           ${radios('believes_correct', 'Do you believe the response is correct?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
+          ${s.mode === 'hitl' && radios('context_suitable', 'Does the AI\'s recommendation suit the context of the problem (its requirements, workload and constraints)?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
+          ${s.mode === 'hitl' && radios('tradeoffs_considered', 'Does the AI handle the architectural trade-offs correctly?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
           ${s.mode === 'hitl' && radios('reasoning_correct', 'Is the AI\'s justification technically correct?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
           ${s.mode === 'hitl' && ta('ignored_requirements', 'Did the AI ignore any requirement or constraint of the problem?', `${k}:eval`, 'Name it, or write “none”.')}
           ${ta('errors_found', s.mode === 'hitl' ? 'Are there errors or incorrect assumptions in the AI\'s answer?' : 'Did you identify any errors or missing information?', `${k}:eval`, 'Describe them, or write “none”.')}

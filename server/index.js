@@ -127,7 +127,8 @@ const bankOfResponse = (responseId) => one('SELECT t.bank FROM responses r JOIN 
 E.get('/queue', (req, res) => res.json(all(`
   SELECT a.id, a.completed_at, a.assigned_at, t.title, t.category, t.phase FROM eval_assignments a
   JOIN responses r ON r.id = a.response_id JOIN tasks t ON t.id = r.task_id
-  WHERE a.evaluator_id = ? ORDER BY a.completed_at IS NOT NULL, a.id`, req.user.id)));
+  WHERE a.evaluator_id = ? ORDER BY a.completed_at IS NOT NULL, (a.id * 2654435761 + a.evaluator_id * 40503) % 1000003`, req.user.id)));
+  // ponytail: fixed pseudo-random order per evaluator (stable across reloads), so submissions are not seen in participant/condition order.
 function assignmentFor(req) {
   const a = one('SELECT * FROM eval_assignments WHERE id = ? AND evaluator_id = ?', Number(req.params.id), req.user.id);
   if (!a) throw new Rule('Assignment not found.', 404);
@@ -495,7 +496,8 @@ A.get('/interventions', (req, res) => {
     SELECT i.id, i.response_id, i.prompt, i.response_text, i.choice, i.requested_at, p.code, t.external_id AS item_id, t.title, t.correct_answer,
       COALESCE(r.ai_planted, 0) AS planted, p.simulated,
       (SELECT j.choice FROM ai_interactions j WHERE j.response_id = i.response_id AND j.id < i.id AND j.choice IS NOT NULL ORDER BY j.id DESC LIMIT 1) AS choice_before,
-      (SELECT json_group_array(code) FROM intervention_codes c WHERE c.interaction_id = i.id) AS codes
+      (SELECT json_group_array(code) FROM intervention_codes c WHERE c.interaction_id = i.id) AS codes,
+      (SELECT validity FROM intervention_validity v WHERE v.interaction_id = i.id) AS validity
     FROM ai_interactions i JOIN responses r ON r.id = i.response_id JOIN participants p ON p.id = r.participant_id JOIN tasks t ON t.id = r.task_id
     WHERE r.mode = 'hitl' AND i.step != 'auto' AND i.error IS NULL AND t.bank = ? ORDER BY i.response_id, i.id LIMIT 2000`, bank)
     .map(({ codes, correct_answer, ...m }) => ({ ...m, codes: JSON.parse(codes),
@@ -503,11 +505,14 @@ A.get('/interventions', (req, res) => {
       after_correct: (m.choice ?? m.choice_before) == null ? null : (m.choice ?? m.choice_before) === correct_answer })) });
 });
 A.put('/interventions/:id', (req, res) => {
-  const id = Number(req.params.id), codes = req.body?.codes;
+  const id = Number(req.params.id), codes = req.body?.codes, validity = req.body?.validity ?? null;
   if (!one(`SELECT 1 FROM ai_interactions i JOIN responses r ON r.id = i.response_id WHERE i.id = ? AND r.mode = 'hitl' AND i.step != 'auto'`, id))
     throw new Rule('Message not found.', 404);
   if (!Array.isArray(codes) || codes.some((c) => !INTERVENTION_CODES.includes(c))) throw new Rule('Unknown intervention category.', 400);
+  if (validity != null && !['valid', 'partly', 'invalid', 'not_applicable'].includes(validity)) throw new Rule('Unknown validity.', 400);
   tx(() => {
+    run('DELETE FROM intervention_validity WHERE interaction_id = ?', id);
+    if (validity) run('INSERT INTO intervention_validity (interaction_id, validity, coded_by) VALUES (?, ?, ?)', id, validity, req.user.id);
     run('DELETE FROM intervention_codes WHERE interaction_id = ?', id);
     for (const c of new Set(codes)) run('INSERT INTO intervention_codes (interaction_id, code, coded_by) VALUES (?, ?, ?)', id, c, req.user.id);
   });

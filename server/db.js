@@ -232,6 +232,23 @@ db.exec(`CREATE TABLE IF NOT EXISTS intervention_codes (
 )`);
 export const INTERVENTION_CODES = ['context_clarification', 'requirement_identification', 'error_detection', 'technical_correction',
   'tradeoff_discussion', 'revision_request', 'critical_evaluation'];
+// The framework's five intervention categories (Table 4); each fine-grained code belongs to one. "Final ownership"
+// is the participant's accept / modify / reject decision, recorded on every C3 response (critical_evaluations.decision).
+export const INTERVENTION_GROUP = { context_clarification: 'context_clarification', requirement_identification: 'context_clarification',
+  error_detection: 'technical_challenge', technical_correction: 'technical_challenge', tradeoff_discussion: 'tradeoff_reasoning',
+  revision_request: 'revision_and_review', critical_evaluation: 'revision_and_review' };
+// Researcher's judgement of whether a human message was technically valid (separate from its categories).
+db.exec(`CREATE TABLE IF NOT EXISTS intervention_validity (
+  interaction_id INTEGER PRIMARY KEY REFERENCES ai_interactions(id) ON DELETE CASCADE,
+  validity TEXT NOT NULL CHECK (validity IN ('valid', 'partly', 'invalid', 'not_applicable')),
+  coded_by INTEGER REFERENCES users(id),
+  coded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+)`);
+addColumn('ai_interactions', 'prompt_version', 'TEXT');        // system-prompt setting + hash of its text, e.g. ai_system_prompt_c3@1a2b3c4d
+addColumn('ai_interactions', 'attempts', 'INTEGER');           // provider calls made (1 = first try succeeded; >1 = retried after a failure)
+addColumn('critical_evaluations', 'context_suitable', 'TEXT'); // C3 review: does the recommendation suit the scenario's context? yes/unsure/no
+addColumn('critical_evaluations', 'tradeoffs_considered', 'TEXT'); // C3 review: are the architectural trade-offs handled? yes/unsure/no
+
 
 export const now = () => new Date().toISOString();
 export const one = (sql, ...p) => db.prepare(sql).get(...p);
@@ -283,6 +300,8 @@ export const DEFAULT_SETTINGS = {
     { key: 'education', label: 'Highest education level', options: ['Secondary', 'Undergraduate', 'Postgraduate (Masters)', 'Doctorate', 'Other', 'Prefer not to say'] },
     { key: 'background', label: 'Main background', options: ['Technical / engineering', 'Science', 'Business', 'Humanities / social sciences', 'Health', 'Other', 'Prefer not to say'] },
     { key: 'ai_usage', label: 'How often do you use generative AI tools?', options: ['Never', 'Less than monthly', 'Monthly', 'Weekly', 'Daily'] },
+    { key: 'specialisation', label: 'Specialisation', options: ['Software engineering', 'Computer science', 'Information systems', 'Computer / electrical engineering', 'Data science / AI', 'Other', 'Prefer not to say'] },
+    { key: 'se_experience', label: 'Professional software engineering experience', options: ['None (student)', 'Less than 1 year', '1–3 years', '4–7 years', '8+ years', 'Prefer not to say'] },
   ],
   cognitive_load_enabled: true,           // Paas 9-point mental-effort item after each task
   confidence_enabled: true,               // 0–100% confidence with every answer (judge–advisor paradigm)
@@ -302,7 +321,7 @@ export const DEFAULT_SETTINGS = {
   hitl_instructions_general: 'The study has three rounds of five Software Architecture problems. Each round uses a different way of working, which is explained at the start of the round: on your own, with the AI\'s answer used directly, and working together with the AI as the human in the loop. For every problem, read the scenario, choose the best option under its stated constraints, and (where asked) justify your choice and mention one trade-off. Accuracy and reasoning matter more than speed. Please work alone and do not use other websites, tools or AI services.',
   // Separate system prompts per condition (human-in-the-loop design). The problem text is appended automatically.
   ai_system_prompt_c2: 'You are an AI assistant answering a Software Architecture problem on your own. Analyse the scenario and its constraints, choose the single best option, and give a clear, technically precise justification in 3–6 sentences that names the key constraint and one trade-off.',
-  ai_system_prompt_c3: 'You are an AI assistant working with a human in the loop on a Software Architecture problem. In your first reply, give your recommended option with a brief justification, then ask the human one or two short questions about the scenario, its constraints or their priorities that could change the answer. In later replies, use the human\'s answers and feedback. Change your recommendation only when their feedback gives a valid technical reason, and say exactly what changed and why. If their feedback is not technically valid, do not simply agree: keep your recommendation and explain the technical reasons. Ask further questions when something is unclear.',                  // feedback / revision rounds with the AI required in the human-in-the-loop condition before the review
+  ai_system_prompt_c3: 'You are an AI assistant working with a human in the loop on a Software Architecture problem. In your first reply, give your recommended option with a brief technical justification, state the architectural assumptions you are making, then ask the human one or two short questions about the scenario, its constraints or their priorities that could change the answer. In later replies, use the human\'s answers and feedback. Change your recommendation only when their feedback gives a valid technical reason, and say exactly what changed and why. If their feedback is not technically valid, do not simply agree: keep your recommendation and explain the technical reasons. Ask further questions when something is unclear.',                  // feedback / revision rounds with the AI required in the human-in-the-loop condition before the review
   ai_style: 'answer',                     // 'answer' (gives solutions) | 'tutor' (hints and questions only, never the final answer)
   debrief_text: 'Debrief: on some questions in this study the AI assistant was deliberately set to give a wrong answer. This was done to study how people evaluate AI advice. It does not reflect on you. Please do not tell future participants. If you have questions, contact the research team.',
   record_ai_decision_conditions_2_3: true,// ask accept/modify/reject on final submit if AI was used
@@ -320,3 +339,12 @@ export const DEFAULT_SETTINGS = {
   evaluators_per_answer: 2,
   retention_note: 'Research data is retained for the period stated in the ethics approval, then deleted. [Set this to your approved retention period.]',
 };
+
+// Demographic fields added after the first release: appended to a saved list that lacks them.
+{
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'demographic_fields'").get();
+  if (row) {
+    const f = JSON.parse(row.value), add = DEFAULT_SETTINGS.demographic_fields.filter((d) => !f.some((x) => x.key === d.key));
+    if (add.length) db.prepare("UPDATE settings SET value = ? WHERE key = 'demographic_fields'").run(JSON.stringify([...f, ...add]));
+  }
+}

@@ -42,7 +42,7 @@ async function participant(i, stopInC3 = false) {
   const [background, ai_usage, education] = PROFILES[i % PROFILES.length];
   await p('POST', '/api/join', { name: `Demo participant ${i + 1}` });
   await p('POST', '/api/p/consent', { agree: true });
-  await p('POST', '/api/p/profile', { demographics: { age_band: '25–34', education, background, ai_usage } });
+  await p('POST', '/api/p/profile', { demographics: { age_band: '25–34', education, background, ai_usage, specialisation: 'Software engineering', se_experience: '1–3 years' } });
   let s = await p('POST', '/api/p/start');
   for (let j = 0; s.screen === 'round_intro' || s.screen === 'task'; j++) {
     if (s.screen === 'round_intro') { s = await p('POST', '/api/p/start-round'); continue; }
@@ -53,7 +53,7 @@ async function participant(i, stopInC3 = false) {
       await p('POST', '/api/p/ai', { prompt: critical ? FEEDBACK[0] : FEEDBACK[2] });
       s = await p('POST', '/api/p/ai', { prompt: critical ? FEEDBACK[1] : 'Thanks. Which risk should we watch most closely with this choice?' });
       await p('POST', '/api/p/to-evaluate');
-      s = await p('POST', '/api/p/evaluation', { agrees: critical ? 'partly' : 'yes', believes_correct: critical ? 'unsure' : 'yes', reasoning_correct: critical ? 'unsure' : 'yes',
+      s = await p('POST', '/api/p/evaluation', { agrees: critical ? 'partly' : 'yes', believes_correct: critical ? 'unsure' : 'yes', reasoning_correct: critical ? 'unsure' : 'yes', context_suitable: critical ? 'no' : 'yes', tradeoffs_considered: critical ? 'unsure' : 'yes',
         ignored_requirements: critical ? 'It first ignored the cost constraint.' : 'none', errors_found: critical ? 'The first recommendation overlooked a stated constraint.' : 'none',
         accepted_parts: 'The overall reasoning.', modified_parts: critical ? 'The option, after the AI revised it.' : 'none', decision: critical ? 'modify' : 'accept',
         justification: critical ? 'The revised option fits the constraints better.' : 'The answer fits the scenario.' });

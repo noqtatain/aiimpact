@@ -1,5 +1,5 @@
 // Descriptive statistics over collected data only. No inferential tests: use the exports for that.
-import { all, one, getSetting, INTERVENTION_CODES } from './db.js';
+import { all, one, getSetting, INTERVENTION_CODES, INTERVENTION_GROUP } from './db.js';
 import { aggregateInterpretation } from './interpretation.js';
 import { DESIGNS, designOf } from './experiment.js';
 
@@ -83,17 +83,22 @@ export function interventionAnalysis(ids) {
     .filter((m) => ids.has(m.participant_id));
   const codes = new Map();
   for (const c of all('SELECT interaction_id, code FROM intervention_codes')) (codes.get(c.interaction_id) ?? codes.set(c.interaction_id, []).get(c.interaction_id)).push(c.code);
+  const validity = new Map(all('SELECT interaction_id, validity FROM intervention_validity').map((v) => [v.interaction_id, v.validity]));
   const rows = [];
   let prev = null, resp = null;
   for (const m of msgs) {
     if (m.response_id !== resp) { resp = m.response_id; prev = null; }
     const before = prev, after = m.choice ?? prev;   // a reply that names no option keeps the previous recommendation
-    if (before != null) rows.push({ codes: codes.get(m.id) ?? [], before: Number(before === m.correct_answer), after: after == null ? null : Number(after === m.correct_answer) });
+    if (before != null) rows.push({ codes: codes.get(m.id) ?? [], validity: validity.get(m.id) ?? null, before: Number(before === m.correct_answer), after: after == null ? null : Number(after === m.correct_answer) });
     prev = after;
   }
   const coded = rows.filter((r) => r.codes.length);
   return { messages: rows.length, coded: coded.length,
-    by_code: INTERVENTION_CODES.map((code) => ({ code, ...transitions(coded.filter((r) => r.codes.includes(code)), (r) => r.before, (r) => r.after) })) };
+    by_code: INTERVENTION_CODES.map((code) => ({ code, ...transitions(coded.filter((r) => r.codes.includes(code)), (r) => r.before, (r) => r.after) })),
+    // The framework's five categories (Table 4; final ownership = the accept/modify/reject decision, reported with the review).
+    by_category: [...new Set(Object.values(INTERVENTION_GROUP))].map((category) => ({ category,
+      ...transitions(coded.filter((r) => r.codes.some((c) => INTERVENTION_GROUP[c] === category)), (r) => r.before, (r) => r.after) })),
+    by_validity: ['valid', 'partly', 'invalid', 'not_applicable'].map((v) => ({ validity: v, ...transitions(rows.filter((r) => r.validity === v), (r) => r.before, (r) => r.after) })) };
 }
 
 // Inter-rater agreement on the 0–4 rubric: every pair of evaluators who scored the same answer on the same criterion.

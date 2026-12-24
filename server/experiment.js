@@ -444,7 +444,10 @@ async function callAI(r, task, text, step = r.step) {
     .flatMap((h) => [{ role: 'user', content: h.prompt }, { role: 'assistant', content: h.response_text }]);
   const hitlDesign = AUTO_MODES.includes(modeOf(r));
   // Each condition of the human-in-the-loop design has its own system prompt; the classic design shares one.
-  let system = getSetting({ ai_only: 'ai_system_prompt_c2', hitl: 'ai_system_prompt_c3' }[modeOf(r)] ?? 'ai_system_prompt');
+  const promptKey = { ai_only: 'ai_system_prompt_c2', hitl: 'ai_system_prompt_c3' }[modeOf(r)] ?? 'ai_system_prompt';
+  let system = getSetting(promptKey);
+  // Prompt version = which prompt + a hash of its text, so a later edit of the prompt is visible in the data.
+  run('UPDATE ai_interactions SET prompt_version = ? WHERE id = ?', `${promptKey}@${createHash('sha256').update(system).digest('hex').slice(0, 8)}`, id);
   // Tutor style applies to the classic design only: in the human-in-the-loop design the AI must give an answer to review.
   if (getSetting('ai_style') === 'tutor' && !hitlDesign) system += '\n\nTutor mode: never state the final answer or which option is correct. Give hints, ask guiding questions, and point out mistakes in the participant\'s reasoning so they reach the answer themselves.';
   if (getSetting('ai_include_task_context')) {
@@ -467,15 +470,18 @@ async function callAI(r, task, text, step = r.step) {
   const correctLetter = task.options ? LETTERS[JSON.parse(task.options).indexOf(task.correct_answer)] : null;
   const mock = hitlDesign && task.options ? { letter: plantedLetter ?? correctLetter, revised: correctLetter, loop, first: step === 'auto' } : null;
 
+  let attempts = 0;
   try {
     const fn = providers[provider];
     if (!fn) throw new Error(`Unknown AI provider "${provider}"`);
-    const out = await fn({ model, system, planted, mock, messages: [...history, { role: 'user', content: text }],
-      maxTokens: getSetting('ai_max_tokens'), effort: getSetting('ai_effort') });
+    const call = () => { attempts++; return fn({ model, system, planted, mock, messages: [...history, { role: 'user', content: text }],
+      maxTokens: getSetting('ai_max_tokens'), effort: getSetting('ai_effort') }); };
+    // One automatic retry on a provider failure (network, overload); the number of attempts is logged.
+    const out = await call().catch((e) => { console.error('AI provider error, retrying:', e.message); return new Promise((ok) => setTimeout(ok, 1500)).then(call); });
     const done = now();
     run(`UPDATE ai_interactions SET response_text = ?, model = ?, responded_at = ?, latency_ms = ?, input_tokens = ?,
-         output_tokens = ?, stop_reason = ? WHERE id = ?`,
-      out.text, out.model, done, ms(requested, done), out.inputTokens ?? null, out.outputTokens ?? null, out.stopReason ?? null, id);
+         output_tokens = ?, stop_reason = ?, attempts = ? WHERE id = ?`,
+      out.text, out.model, done, ms(requested, done), out.inputTokens ?? null, out.outputTokens ?? null, out.stopReason ?? null, attempts, id);
     // Track the option each AI reply recommends: in the loop, the latest one is "the AI's answer after the human's feedback".
     const choice = task.options ? parseChoice(task, out.text) : null;
     if (choice) {
@@ -485,7 +491,7 @@ async function callAI(r, task, text, step = r.step) {
     return out.text;
   } catch (e) {
     const done = now();
-    run('UPDATE ai_interactions SET error = ?, responded_at = ?, latency_ms = ? WHERE id = ?', String(e.message || e).slice(0, 500), done, ms(requested, done), id);
+    run('UPDATE ai_interactions SET error = ?, responded_at = ?, latency_ms = ?, attempts = ? WHERE id = ?', String(e.message || e).slice(0, 500), done, ms(requested, done), attempts, id);
     console.error('AI provider error:', e.message);
     throw new Rule('The AI assistant is temporarily unavailable. Please try again, or tell the researcher.', 502);
   }
@@ -512,7 +518,7 @@ export function submitEvaluation(userId, body) {
   if (!REVIEW_MODES.includes(modeOf(r)) || r.step !== 'evaluate') throw new Rule('Evaluation is not expected at this step.');
   // Human in the loop asks two more review questions: is the reasoning technically correct, and was a requirement ignored?
   const loop = modeOf(r) === 'hitl';
-  const enums = loop ? { ...ENUMS, reasoning_correct: ENUMS.believes_correct } : ENUMS;
+  const enums = loop ? { ...ENUMS, reasoning_correct: ENUMS.believes_correct, context_suitable: ENUMS.believes_correct, tradeoffs_considered: ENUMS.believes_correct } : ENUMS;
   const texts = loop ? [...TEXTS, 'ignored_requirements'] : TEXTS;
   for (const [k, vals] of Object.entries(enums)) if (!vals.includes(body?.[k])) throw new Rule('Please answer every question in the evaluation.', 400);
   for (const k of texts) {
@@ -521,9 +527,11 @@ export function submitEvaluation(userId, body) {
   }
   tx(() => {
     run(`INSERT INTO critical_evaluations (response_id, agrees, believes_correct, errors_found, accepted_parts, modified_parts,
-         decision, justification, started_at, submitted_at, reasoning_correct, ignored_requirements) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         decision, justification, started_at, submitted_at, reasoning_correct, ignored_requirements, context_suitable, tradeoffs_considered)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.id, body.agrees, body.believes_correct, ...TEXTS.slice(0, 3).map((k) => body[k].trim()), body.decision,
-      body.justification.trim(), r.eval_opened_at, now(), loop ? body.reasoning_correct : null, loop ? body.ignored_requirements.trim() : null);
+      body.justification.trim(), r.eval_opened_at, now(), loop ? body.reasoning_correct : null, loop ? body.ignored_requirements.trim() : null,
+      loop ? body.context_suitable : null, loop ? body.tradeoffs_considered : null);
     run(`UPDATE responses SET step = 'final', ai_decision = ? WHERE id = ?`, body.decision, r.id);
   });
 }

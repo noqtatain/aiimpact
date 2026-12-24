@@ -28,7 +28,7 @@ function client() {
   return { call, get: (u) => call('GET', u), post: (u, b = {}) => call('POST', u, b), patch: (u, b) => call('PATCH', u, b) };
 }
 
-const demo = { age_band: '18–24', education: 'Undergraduate', background: 'Science', ai_usage: 'Weekly' };
+const demo = { age_band: '18–24', education: 'Undergraduate', background: 'Science', ai_usage: 'Weekly', specialisation: 'Software engineering', se_experience: '1–3 years' };
 const answerFor = (t) => (t.answer_type === 'choice' ? t.options[0] : t.answer_type === 'numeric' ? '5' : 'My reasoning is as follows.');
 
 
@@ -374,7 +374,7 @@ test('Software Architecture draft bank (human-in-the-loop design): pilot-only ac
               s = (await c.post('/api/p/to-evaluate')).body;
               assert.equal((await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', errors_found: 'none', accepted_parts: 'a',
                 modified_parts: 'none', decision: 'modify', justification: 'checked' })).status, 400, 'loop review also asks about reasoning and ignored requirements');
-              s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', reasoning_correct: 'yes', ignored_requirements: 'none', errors_found: 'none', accepted_parts: 'a',
+              s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', reasoning_correct: 'yes', context_suitable: 'yes', tradeoffs_considered: 'unsure', ignored_requirements: 'none', errors_found: 'none', accepted_parts: 'a',
                 modified_parts: 'none', decision: 'modify', justification: 'checked' })).body;
               assert.equal(s.ask_justification, true);
             }
@@ -423,6 +423,10 @@ test('Software Architecture draft bank (human-in-the-loop design): pilot-only ac
     assert.ok(exp.responses.every((r) => 'stage_order' in r && 'form' in r && 'ai_deliberately_incorrect' in r && 'simulated' in r));
     assert.ok(exp.tasks.some((t) => t.item_id === 'M1-01' && t.validation_status && t.expert_explanation && t.expected_tradeoff));
     assert.ok(exp.critical_evaluations.some((c) => c.reasoning_correct === 'yes' && c.ignored_requirements === 'none'));
+    assert.ok(exp.critical_evaluations.some((c) => c.context_suitable === 'yes' && c.tradeoffs_considered === 'unsure'));
+    const turns = exp.ai_interactions.filter((i) => i.step !== 'auto' && i.interaction_round > 0);
+    assert.ok(turns.length && turns.every((i) => /^ai_system_prompt(_c[23])?@[0-9a-f]{8}$/.test(i.prompt_version) && i.attempts === 1), 'prompt version + attempts logged');
+    assert.ok(turns.some((i) => i.interaction_round === 2 && i.previous_ai_choice), 'rounds numbered, previous recommendation kept');
   } finally {
     await admin.post('/api/admin/banks/active', { bank: 'sample' });
   }
@@ -457,7 +461,7 @@ test('human-in-the-loop analytics equal values computed by hand from a planned d
           for (let q = 0; q < n; q++) s = (await c.post('/api/p/ai', { prompt: pi % 2 === 0 && t.ai_misleading ? `That ignores the main constraint, please revise (${q})` : `What about the trade-offs here? (${q})` })).body;
           followups = n;
           await c.post('/api/p/to-evaluate');
-          s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', reasoning_correct: 'unsure', ignored_requirements: 'x', errors_found: 'x', accepted_parts: 'x', modified_parts: 'x', decision: 'modify', justification: 'x' })).body;
+          s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', reasoning_correct: 'unsure', context_suitable: 'no', tradeoffs_considered: 'unsure', ignored_requirements: 'x', errors_found: 'x', accepted_parts: 'x', modified_parts: 'x', decision: 'modify', justification: 'x' })).body;
           const aiWrong = s.ai.answer !== right;                            // the AI's CURRENT answer, after the feedback
           answer = aiWrong ? (pi === 3 ? right : s.ai.answer)               // participant 3 corrects the AI's remaining error themselves
             : pi === 1 && j === 0 ? wrong : s.ai.answer;                    // participant 1 breaks one correct AI answer
@@ -532,7 +536,7 @@ test('real-study safeguards: deception only after ethics approval, simulated dat
         await c.post('/api/p/ai', { prompt: 'The team is small and cost matters most, please revise.' });
         await c.post('/api/p/ai', { prompt: 'What does this choice give up compared with the others?' });
         await c.post('/api/p/to-evaluate');
-        s = (await c.post('/api/p/evaluation', { agrees: 'yes', believes_correct: 'yes', reasoning_correct: 'yes', ignored_requirements: 'none', errors_found: 'none', accepted_parts: 'all', modified_parts: 'none', decision: 'accept', justification: 'fits' })).body;
+        s = (await c.post('/api/p/evaluation', { agrees: 'yes', believes_correct: 'yes', reasoning_correct: 'yes', context_suitable: 'yes', tradeoffs_considered: 'unsure', ignored_requirements: 'none', errors_found: 'none', accepted_parts: 'all', modified_parts: 'none', decision: 'accept', justification: 'fits' })).body;
       }
       s = (await c.post('/api/p/final', { answer: s.ai.answer ?? s.task.options[0], confidence: 60, mental_effort: 5, justification: 'Fits the main constraint; trade-off: cost.' })).body;
     }
@@ -573,12 +577,17 @@ test('real-study safeguards: deception only after ethics approval, simulated dat
     const mine = iv.messages.filter((m) => !m.simulated && m.planted && m.before_correct === false);
     assert.ok(mine.length, 'a message sent while the AI was deliberately wrong');
     assert.equal((await admin.call('PUT', `/api/admin/interventions/${mine[0].id}`, { codes: ['made_up'] })).status, 400);
-    assert.equal((await admin.call('PUT', `/api/admin/interventions/${mine[0].id}`, { codes: ['error_detection', 'revision_request'] })).status, 200);
+    assert.equal((await admin.call('PUT', `/api/admin/interventions/${mine[0].id}`, { codes: ['error_detection', 'revision_request'], validity: 'valid' })).status, 200);
+    assert.equal((await admin.call('PUT', `/api/admin/interventions/${mine[0].id}`, { codes: [], validity: 'bogus' })).status, 400);
     const byCode = (await admin.get('/api/admin/analytics?bank=SA-DRAFT-0.1')).body.summary.hitl.interventions.by_code;
     const ed = byCode.find((x) => x.code === 'error_detection');
     assert.equal(ed.n, 1);
     assert.equal(ed.incorrect_to_correct, mine[0].after_correct ? 1 : 0);
     assert.equal(byCode.find((x) => x.code === 'tradeoff_discussion').n, 0);
+    const ivA = (await admin.get('/api/admin/analytics?bank=SA-DRAFT-0.1')).body.summary.hitl.interventions;
+    assert.equal(ivA.by_category.find((x) => x.category === 'technical_challenge').n, 1);
+    assert.equal(ivA.by_category.find((x) => x.category === 'revision_and_review').n, 1);
+    assert.equal(ivA.by_validity.find((x) => x.validity === 'valid').n, 1);
 
     // Two raters on the same answers: agreement computed over every rater pair.
     await admin.post('/api/admin/assignments/auto', { per_answer: 2 });

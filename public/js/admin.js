@@ -1,6 +1,6 @@
 // Research administrator console.
 import { api, html, raw, mount, $, $$, busy, toast, dialog, confirmBox, LOGO, dt, pct, num, secs,
-  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=10';
+  CONDITIONS, condLabels, condBadge, condDot, HITL_COLORS, statusBadge, STATUS, download, formData, logout } from './core.js?v=11';
 
 let root, me, charts = [], designs = {};
 const ICON = (d) => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
@@ -754,7 +754,12 @@ function hitl3Detail(a) {
         ${tRow('Initial AI → final human (whole loop)', T.initial_ai_to_human)}</tbody></table></div>`)}
     ${card('Coded human interventions (C3)', `${iv.coded} of ${iv.messages} human messages coded · code them on the <a href="#/interventions">Interventions</a> page. Transition = the AI's recommendation just before the message → its reply to it.`, html`
       <div class="table-wrap"><table><thead><tr><th>Intervention type</th>${T_HEAD}</tr></thead><tbody>
-        ${iv.by_code.map((c) => tRow(CODE_LABEL[c.code], c))}</tbody></table></div>`)}
+        ${iv.by_code.map((c) => tRow(CODE_LABEL[c.code], c))}</tbody></table></div>
+      <div class="table-wrap" style="margin-top:.75rem"><table><thead><tr><th>Framework category</th>${T_HEAD}</tr></thead><tbody>
+        ${(iv.by_category ?? []).map((c) => tRow({ context_clarification: 'Context clarification', technical_challenge: 'Technical challenge', tradeoff_reasoning: 'Trade-off reasoning', revision_and_review: 'Revision and review' }[c.category], c))}</tbody></table></div>
+      <div class="table-wrap" style="margin-top:.75rem"><table><thead><tr><th>Technical validity (researcher's judgement)</th>${T_HEAD}</tr></thead><tbody>
+        ${(iv.by_validity ?? []).map((c) => tRow({ valid: 'Valid', partly: 'Partly valid', invalid: 'Not valid', not_applicable: 'Not applicable' }[c.validity], c))}</tbody></table></div>
+      <p class="small muted">Final ownership (accept / modify / reject) is reported with the critical review.</p>`)}
     <div class="grid grid-2" style="gap:1rem">
       ${card('Deliberate vs natural AI errors', 'Deliberate = designated items with deception applied; natural = the model\'s own mistakes on other items', html`
         <div class="table-wrap"><table><thead><tr><th>Condition</th><th>Error type</th><th class="num">Items</th><th class="num">AI wrong at first</th><th class="num">AI wrong at the end</th></tr></thead><tbody>
@@ -863,9 +868,11 @@ async function interventions(page) {
         <p style="margin:.5rem 0"><strong>Human:</strong> ${m.prompt}</p>
         <details><summary class="small">AI reply</summary><div class="pre small" style="margin-top:.35rem">${m.response_text}</div></details>
         <div class="row" style="flex-wrap:wrap;gap:.35rem .9rem;margin-top:.6rem">${d.codes.map((c) => html`<label class="check small"><input type="checkbox" value="${c}" ${m.codes.includes(c) ? raw('checked') : ''}> ${CODE_LABEL[c]}</label>`)}</div>
+        <label class="small" style="display:block;margin-top:.5rem">Technically valid? <select class="validity">${[['', '— not judged —'], ['valid', 'Valid'], ['partly', 'Partly valid'], ['invalid', 'Not valid'], ['not_applicable', 'Not applicable (e.g. a question)']]
+          .map(([v, l]) => html`<option value="${v}" ${m.validity === v || (!m.validity && !v) ? raw('selected') : ''}>${l}</option>`)}</select></label>
       </div>`)}</div>`}`);
   for (const el of $$('[data-msg]')) el.onchange = async () => {
-    try { await api('PUT', `/api/admin/interventions/${el.dataset.msg}`, { codes: $$('input:checked', el).map((x) => x.value) }); toast('Saved.'); }
+    try { await api('PUT', `/api/admin/interventions/${el.dataset.msg}`, { codes: $$('input:checked', el).map((x) => x.value), validity: $('.validity', el).value || null }); toast('Saved.'); }
     catch (e) { toast(e.message, 'bad'); }
   };
 }

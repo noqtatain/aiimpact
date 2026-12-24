@@ -1,6 +1,6 @@
 // Analysis-ready flat tables (one row per unit, snake_case columns, anonymous codes only).
 import ExcelJS from 'exceljs';
-import { all, getSetting } from './db.js';
+import { all, getSetting, INTERVENTION_GROUP } from './db.js';
 import { humanMeans } from './analytics.js';
 
 export function datasets() {
@@ -53,12 +53,16 @@ export function datasets() {
 
   const ai_interactions = all(`SELECT i.id AS interaction_id, i.response_id, p.code AS participant_code, r.round, r.condition, r.task_id,
                                  i.step, i.prompt, i.response_text, i.choice AS ai_choice, i.provider, i.model, i.requested_at, i.responded_at,
-                                 i.latency_ms, i.input_tokens, i.output_tokens, i.stop_reason, i.error
+                                 i.latency_ms, i.input_tokens, i.output_tokens, i.stop_reason, i.error, i.prompt_version, i.attempts,
+                                 CASE WHEN i.step = 'auto' THEN 0 ELSE (SELECT COUNT(*) FROM ai_interactions k WHERE k.response_id = i.response_id AND k.step != 'auto' AND k.error IS NULL AND k.id <= i.id) END AS interaction_round,
+                                 (SELECT j.choice FROM ai_interactions j WHERE j.response_id = i.response_id AND j.id < i.id AND j.choice IS NOT NULL ORDER BY j.id DESC LIMIT 1) AS previous_ai_choice,
+                                 (SELECT j.response_text FROM ai_interactions j WHERE j.response_id = i.response_id AND j.id < i.id AND j.response_text IS NOT NULL ORDER BY j.id DESC LIMIT 1) AS previous_ai_reasoning,
+                                 (SELECT validity FROM intervention_validity v WHERE v.interaction_id = i.id) AS intervention_validity
                                FROM ai_interactions i JOIN responses r ON r.id = i.response_id
                                JOIN participants p ON p.id = r.participant_id ORDER BY i.id`);
 
   const critical_evaluations = all(`SELECT c.response_id, p.code AS participant_code, r.task_id, c.agrees, c.believes_correct,
-                                      c.reasoning_correct, c.ignored_requirements, c.errors_found, c.accepted_parts, c.modified_parts, c.decision, c.justification,
+                                      c.reasoning_correct, c.ignored_requirements, c.context_suitable, c.tradeoffs_considered, c.errors_found, c.accepted_parts, c.modified_parts, c.decision, c.justification,
                                       c.started_at, c.submitted_at
                                     FROM critical_evaluations c JOIN responses r ON r.id = c.response_id
                                     JOIN participants p ON p.id = r.participant_id ORDER BY c.id`);
@@ -72,12 +76,14 @@ export function datasets() {
 
   const tasks = all(`SELECT t.id AS task_id, t.bank, b.status AS bank_status, json_extract(meta, '$.review_status') AS validation_status, b.id AS question_version, external_id AS item_id, json_extract(meta, '$.form') AS form,
                        json_extract(meta, '$.topic_id') AS topic_id, json_extract(meta, '$.topic') AS topic, json_extract(meta, '$.correct_option_id') AS correct_option_id,
-                       json_extract(meta, '$.reference_rationale') AS expert_explanation, json_extract(meta, '$.expected_tradeoff') AS expected_tradeoff, justify, phase, task_set, category, ai_misleading, ai_planted_answer, t.title, answer_type, correct_answer, tolerance, time_limit_sec, sort_order, active
+                       json_extract(meta, '$.reference_rationale') AS expert_explanation, json_extract(meta, '$.expected_tradeoff') AS expected_tradeoff, json_extract(meta, '$.intended_difficulty') AS difficulty, justify, phase, task_set, category, ai_misleading, ai_planted_answer, t.title, answer_type, correct_answer, tolerance, time_limit_sec, sort_order, active
                      FROM tasks t LEFT JOIN banks b ON b.id = t.bank ORDER BY t.bank, phase DESC, sort_order, t.id`);
 
-  const intervention_codes = all(`SELECT c.interaction_id, i.response_id, p.code AS participant_code, c.code, c.coded_at
+  const intervention_codes = all(`SELECT c.interaction_id, i.response_id, p.code AS participant_code, r.task_id, c.code, c.coded_at
                                   FROM intervention_codes c JOIN ai_interactions i ON i.id = c.interaction_id JOIN responses r ON r.id = i.response_id
-                                  JOIN participants p ON p.id = r.participant_id ORDER BY c.interaction_id, c.code`);
+                                  JOIN participants p ON p.id = r.participant_id ORDER BY c.interaction_id, c.code`)
+
+    .map((c) => ({ ...c, category: INTERVENTION_GROUP[c.code] ?? null }));
 
   return { participants, responses, ai_interactions, critical_evaluations, human_scores, tasks, intervention_codes };
 }
