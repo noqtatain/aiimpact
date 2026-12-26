@@ -280,6 +280,7 @@ function workArea(s) {
     case 'initial':
       return html`<form id="f-initial">${answerInput(t, `${k}:initial`, '', 'Your independent answer')}${justifyInput(s, `${k}:initial`)}
         ${s.ask_confidence && confidenceScale(`${k}:initial`)}
+        ${s.ask_mental_effort && effortScale(`${k}:initial`)}
         <button class="btn btn-primary" type="submit">Submit initial answer</button></form>`;
     case 'ai':
       return html`${initial}<div class="alert info" style="margin-top:1rem">Use the AI assistant${window.innerWidth > 960 ? ' on the right' : ' below'}. When you have read its response, continue to evaluate it. You will be able to give your final answer after the evaluation.</div>
@@ -290,6 +291,8 @@ function workArea(s) {
         <form id="f-eval">
           ${radios('agrees', 'Do you agree with the AI-generated answer?', { yes: 'Yes', partly: 'Partly', no: 'No' }, `${k}:eval`)}
           ${radios('believes_correct', 'Do you believe the response is correct?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
+          ${s.mode === 'attempt_ai_review' && radios('context_suitable', 'Does the recommendation satisfy the problem constraints?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
+          ${s.mode === 'attempt_ai_review' && ta('ignored_requirements', 'Which constraints or assumptions might the recommendation miss?', `${k}:eval`, 'Describe them, or write “none”.')}
           ${s.mode === 'hitl' && radios('context_suitable', 'Does the AI\'s recommendation suit the context of the problem (its requirements, workload and constraints)?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
           ${s.mode === 'hitl' && radios('tradeoffs_considered', 'Does the AI handle the architectural trade-offs correctly?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
           ${s.mode === 'hitl' && radios('reasoning_correct', 'Is the AI\'s justification technically correct?', { yes: 'Yes', unsure: 'Unsure', no: 'No' }, `${k}:eval`)}
@@ -364,12 +367,13 @@ bind.task = (s) => {
   const fi = $('#f-initial');
   if (fi) fi.onsubmit = async (e) => {
     e.preventDefault();
-    const { answer, confidence, justification } = formData(fi);
+    const { answer, confidence, justification, mental_effort } = formData(fi);
     if (!answer?.trim()) return toast('Please enter an answer before submitting.', 'bad');
     if (s.ask_justification && (justification || '').trim().length < 10) return toast('Please justify your choice and mention one trade-off.', 'bad');
     if (s.ask_confidence && confidence == null) return toast('Please say how sure you are of your answer.', 'bad');
+    if (s.ask_mental_effort && !mental_effort) return toast('Please rate your mental effort (1–9).', 'bad');
     if (await confirmBox('Submit your initial answer?', 'Your initial answer is final once submitted and cannot be changed.', 'Submit'))
-      act(e.submitter, 'initial', { answer, justification, confidence: confidence == null ? undefined : Number(confidence) });
+      act(e.submitter, 'initial', { answer, justification, confidence: confidence == null ? undefined : Number(confidence), mental_effort: mental_effort ? Number(mental_effort) : undefined });
   };
   const ff = $('#f-final');
   if (ff) ff.onsubmit = async (e) => {

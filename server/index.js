@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { one, all, run, now, tx, audit, allSettings, setSetting, getSetting, DEFAULT_SETTINGS, INTERVENTION_CODES } from './db.js';
+import { one, all, run, now, tx, audit, evidenceForUser, allSettings, setSetting, getSetting, DEFAULT_SETTINGS, INTERVENTION_CODES } from './db.js';
 import { hashSecret, verifySecret, randomCode, createSession, destroySession, sessionCookie, loadUser, requireRole, isStaffReq, cookieName,
   loginThrottled, noteLoginFailure, clearLoginFailures } from './auth.js';
 import * as X from './experiment.js';
@@ -77,14 +77,13 @@ app.post('/api/login', (req, res) => {
   const key = `${req.ip}`;
   if (loginThrottled(key)) throw new Rule('Too many failed attempts. Please wait 15 minutes.', 429);
   // Participants sign in with ID + access key only in 'code' access mode.
-  // ponytail: staff sign in by username only (owner's request). Anyone who knows a staff username gets that role.
   const asParticipant = as === 'participant';
   if (asParticipant && getSetting('participant_access') !== 'code') throw new Rule('Participants join by entering their name.', 403);
   const name = String(username || '').trim();
   const u = one(`SELECT * FROM users WHERE username = ? AND active = 1 AND role ${asParticipant ? "= 'participant'" : "!= 'participant'"}`, asParticipant ? name.toUpperCase() : name);
-  if (!u || (asParticipant && !verifySecret(password || '', u.password_hash))) {
+  if (!u || !verifySecret(password || '', u.password_hash)) {
     noteLoginFailure(key);
-    throw new Rule(asParticipant ? 'Participant ID or access key not recognised.' : 'Username not recognised.', 401);
+    throw new Rule(asParticipant ? 'Participant ID or access key not recognised.' : 'Username or password not recognised.', 401);
   }
   clearLoginFailures(key);
   res.set('Set-Cookie', sessionCookie(createSession(u.id, asParticipant ? PARTICIPANT_HOURS : undefined), secureCookies, asParticipant ? PARTICIPANT_HOURS : undefined, !asParticipant));
@@ -103,19 +102,23 @@ P.use(requireRole('participant'));
 // Every view first lets the AI answer the open item when the design has the AI answer first (human-in-the-loop banks).
 const view = async (id) => { X.state(id); await X.ensureAutoAnswer(id); return X.state(id); };
 P.get('/state', async (req, res) => res.json(await view(req.user.id)));
-const act = (fn) => async (req, res) => { await fn(req.user.id, req.body || {}); res.json(await view(req.user.id)); };
+const act = (fn, event = null) => async (req, res) => {
+  await fn(req.user.id, req.body || {});
+  evidenceForUser(req.user.id, event ?? `participant${req.path}`, 'accepted', { endpoint: req.path });
+  res.json(await view(req.user.id));
+};
 P.post('/consent', act((id, b) => X.consent(id, b.agree)));
 P.post('/profile', act((id, b) => X.profile(id, b.demographics)));
 P.post('/start', act(X.start));
 P.post('/start-round', act(X.startRound));
 P.post('/start-final', act(X.startFinal));
-P.post('/initial', act((id, b) => X.submitInitial(id, b.answer, b.confidence, b.justification)));
+P.post('/initial', act((id, b) => X.submitInitial(id, b.answer, b.confidence, b.justification, b.mental_effort), 'initial.submit'));
 P.post('/focus-lost', (req, res) => { X.focusLost(req.user.id); res.json({ ok: true }); });
 P.post('/self-estimate', act((id, b) => X.selfEstimate(id, b.estimate)));
-P.post('/ai', act((id, b) => X.askAI(id, b.prompt)));
-P.post('/to-evaluate', act(X.toEvaluate));
-P.post('/evaluation', act((id, b) => X.submitEvaluation(id, b)));
-P.post('/final', act((id, b) => X.submitFinal(id, b)));
+P.post('/ai', act((id, b) => X.askAI(id, b.prompt), 'ai.request'));
+P.post('/to-evaluate', act(X.toEvaluate, 'evaluation.open'));
+P.post('/evaluation', act((id, b) => X.submitEvaluation(id, b), 'evaluation.submit'));
+P.post('/final', act((id, b) => X.submitFinal(id, b), 'final.submit'));
 P.post('/withdraw', act(X.withdraw));
 app.use('/api/p', P);
 
@@ -315,8 +318,6 @@ A.get('/banks', (_req, res) => res.json({ active: getSetting('active_bank'), ban
 A.post('/banks/active', (req, res) => {
   const b = one('SELECT * FROM banks WHERE id = ?', String(req.body?.bank ?? ''));
   if (!b) throw new Rule('Unknown question bank.', 404);
-  // Participants only ever get the 3-stage design. (Automated tests may still exercise the retired 4-condition bank.)
-  if (b.design !== 'hitl3' && !process.env.NODE_TEST_CONTEXT) throw new Rule('The 4-condition design is retired: only 3-stage human-in-the-loop banks can be activated.', 400);
   if (b.status === 'draft' && b.id !== 'sample' && req.body?.confirm !== 'PILOT')
     throw new Rule('This bank is a DRAFT (not expert-reviewed or piloted). Type PILOT to use it for pilot testing only.', 400);
   const from = getSetting('active_bank');
@@ -345,8 +346,8 @@ A.put('/tasks/:id', (req, res) => {
   const t = taskInput(req.body);
   const used = one('SELECT COUNT(*) AS n FROM responses WHERE task_id = ?', id).n;
   // Once data exists, the instrument's content must not change underneath it; only order/active/scoring key may.
-  if (used && ['bank', 'justify', 'phase', 'task_set', 'answer_type', 'description', 'options'].some((c) => String(old[c] ?? '') !== String(t[c] ?? '')))
-    throw new Rule('This task already has responses: its phase, answer type, description and options are locked. Deactivate it and create a new version instead.');
+  if (used && TASK_COLS.filter((c) => !['active', 'sort_order'].includes(c)).some((c) => String(old[c] ?? '') !== String(t[c] ?? '')))
+    throw new Rule('This task already has responses: its content and scoring are locked. Deactivate it and create a new version instead.');
   run(`UPDATE tasks SET ${TASK_COLS.map((c) => `${c} = ?`)} WHERE id = ?`, ...TASK_COLS.map((c) => t[c]), id);
   audit(req.user.id, 'task.update', { id, title: t.title, rescore: old.correct_answer !== t.correct_answer || old.tolerance !== t.tolerance });
   if (old.correct_answer !== t.correct_answer || old.tolerance !== t.tolerance) {
@@ -521,13 +522,23 @@ A.put('/interventions/:id', (req, res) => {
 
 A.get('/audit', (_req, res) => res.json(all(`SELECT l.id, l.action, l.details, l.at, u.username FROM audit_log l
                                              LEFT JOIN users u ON u.id = l.user_id ORDER BY l.id DESC LIMIT 500`)));
+A.get('/technical-tests', (_req, res) => res.json({
+  runs: all('SELECT * FROM technical_test_runs ORDER BY id DESC LIMIT 50'),
+  results: all('SELECT * FROM technical_test_results ORDER BY run_id DESC, test_id'),
+}));
 app.use('/api/admin', A);
 
 app.use('/api', (_req, _res, next) => next(new Rule('Not found.', 404)));
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
-  if (err instanceof Rule) return res.status(err.status).json({ error: err.message });
+  if (err instanceof Rule) {
+    // Rejected gates are research evidence too.  The endpoint and message make server-side
+    // enforcement auditable without storing browser-only assumptions.
+    if (_req.path?.startsWith('/api/p/') && _req.user?.id)
+      evidenceForUser(_req.user.id, `participant${_req.path}`, 'rejected', { endpoint: _req.path, status: err.status, reason: err.message });
+    return res.status(err.status).json({ error: err.message });
+  }
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Malformed JSON.' });
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large.' });
   console.error(err);

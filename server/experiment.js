@@ -1,6 +1,6 @@
 // The experiment state machine. Every participant action goes through here, and the server, not the
 // browser, decides what is allowed. The client only renders what state() returns.
-import { one, all, run, now, tx, getSetting } from './db.js';
+import { one, all, run, now, tx, getSetting, evidenceForUser } from './db.js';
 import { providers } from './ai.js';
 import { createHash } from 'node:crypto';
 import { participantInterpretation } from './interpretation.js';
@@ -18,10 +18,13 @@ export function participantFor(userId) {
 //   hitl3 (human in the loop): 1 human only · 2 AI only (AI answers, submitted as-is) ·
 //                              3 human-in-the-loop (AI answers, ≥ N follow-up questions, review, own final answer)
 export const DESIGNS = {
+  hitl_ips: { conditions: [1, 2, 3, 4], modes: { 1: 'solo_initial', 2: 'ai_free', 3: 'attempt_ai', 4: 'attempt_ai_review' } },
   classic: { conditions: [1, 2, 3, 4], modes: { 1: 'solo', 2: 'ai_free', 3: 'attempt_ai', 4: 'attempt_ai_review' } },
   hitl3: { conditions: [1, 2, 3], modes: { 1: 'solo', 2: 'ai_only', 3: 'hitl' } },
 };
 export const designOf = (bank) => one('SELECT design FROM banks WHERE id = ?', bank)?.design || 'classic';
+// Preserve the historical design of already-started sessions; select the new policy only at start.
+const participantDesign = (p) => p.workflow_design ?? (p.started_at || getSetting('workflow_design') === 'legacy_auto' ? designOf(bankOf(p)) : getSetting('workflow_design'));
 const REVIEW_MODES = ['attempt_ai_review', 'hitl'];
 const AUTO_MODES = ['ai_only', 'hitl'];   // the AI receives the full problem and answers before the participant acts
 // Rows from before modes existed were all classic.
@@ -31,10 +34,14 @@ export const modeOf = (r) => r.mode ?? (r.phase === 'main' ? DESIGNS.classic.mod
 export function aiAllowed(response) {
   if (!response || response.phase !== 'main') return false;
   const m = modeOf(response);
-  return (['ai_free', 'attempt_ai'].includes(m) && response.step === 'final') || (REVIEW_MODES.includes(m) && response.step === 'ai');
+  return (['ai_free', 'attempt_ai'].includes(m) && response.step === 'final')
+    // C4 keeps clarification/revision available until final submission. A reply after an
+    // evaluation invalidates that evaluation and sends the participant back to review it.
+    || (m === 'attempt_ai_review' && ['ai', 'evaluate', 'final'].includes(response.step))
+    || (m === 'hitl' && response.step === 'ai');
 }
 
-const firstStep = (mode) => (mode.startsWith('attempt') ? 'initial' : mode === 'hitl' ? 'ai' : 'final');
+const firstStep = (mode) => (mode.startsWith('attempt') || mode === 'solo_initial' ? 'initial' : mode === 'hitl' ? 'ai' : 'final');
 
 // Within-subjects: every participant does one round per condition, each round on its own task set.
 export const CONDITIONS = DESIGNS.classic.conditions;
@@ -52,7 +59,7 @@ export function williamsOrders(conds = CONDITIONS) {
 // Design is fixed per participant at start: one round per condition (within) or one round in one condition (between).
 const orderOf = (p) => JSON.parse(p.condition_order || 'null');
 export const isBetween = (p) => orderOf(p)?.length === 1;
-const roundsOf = (p) => orderOf(p)?.length ?? (getSetting('study_design') === 'between' ? 1 : DESIGNS[designOf(bankOf(p))].conditions.length);
+const roundsOf = (p) => orderOf(p)?.length ?? (getSetting('study_design') === 'between' ? 1 : DESIGNS[participantDesign(p)].conditions.length);
 
 export const bankOf = (p) => p.bank ?? getSetting('active_bank');
 // Which task set each round uses. Counterbalanced independently of the condition order (see start()).
@@ -61,7 +68,7 @@ const formOf = (p, round) => JSON.parse(p.form_order || 'null')?.[round] ?? roun
 // Ordered task lists for one participant. Within-subjects banks whose final-phase items carry a set number
 // (e.g. the T forms) put those items straight after that set's round, without AI: an independent check per condition.
 function plan(p) {
-  const tasks = all(`SELECT * FROM tasks WHERE bank = ? AND active = 1 ORDER BY task_set, sort_order, id`, bankOf(p));
+  const tasks = all(`SELECT * FROM tasks WHERE bank = ? AND (active = 1 OR (? = 'hitl_ips' AND phase = 'final' AND json_extract(meta, '$.matched_pair') IS NOT NULL)) ORDER BY task_set, sort_order, id`, bankOf(p), participantDesign(p));
   const main = tasks.filter((t) => t.phase === 'main'), fin = tasks.filter((t) => t.phase === 'final');
   if (isBetween(p)) return { rounds: [main], final: fin };
   const perRound = fin.some((t) => t.task_set != null);
@@ -96,13 +103,14 @@ function currentResponse(p, phase) {
     // Within: the final assessment belongs to no condition. Between: it is tagged with the person's (only) condition.
     // A per-round independent check (no AI) is tagged with the condition of the round it follows.
     const cond = phase === 'main' || isBetween(p) ? p.condition : null;
-    const mode = task.phase === 'main' ? DESIGNS[designOf(bankOf(p))].modes[cond] ?? 'solo' : 'solo';
+    const mode = task.phase === 'main' ? DESIGNS[participantDesign(p)].modes[cond] ?? 'solo' : 'solo';
     const t = now();
     // Deception (deliberately wrong AI) only with ethics approval, or for simulated/demo participants.
-    const planted = mode !== 'solo' && task.ai_misleading && task.ai_planted_answer && (getSetting('deception_approved') || p.simulated) ? 1 : 0;
-    run(`INSERT OR IGNORE INTO responses (participant_id, task_id, phase, round, condition, mode, step, started_at, ai_unlocked_at, ai_planted)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.id, task.id, task.phase, phase === 'main' ? p.round + 1 : null, cond, mode, firstStep(mode), t,
-         ['ai_free', ...AUTO_MODES].includes(mode) ? t : null, planted);
+    const planted = !['solo', 'solo_initial'].includes(mode) && task.ai_misleading && task.ai_planted_answer && (getSetting('deception_approved') || p.simulated) ? 1 : 0;
+    const version = createHash('sha256').update(JSON.stringify([task.bank, task.id, task.phase, task.title, task.description, task.instructions, task.options, task.correct_answer, task.tolerance, task.meta])).digest('hex');
+    run(`INSERT OR IGNORE INTO responses (participant_id, task_id, phase, round, condition, mode, step, started_at, ai_unlocked_at, ai_planted, policy_version, task_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.id, task.id, task.phase, phase === 'main' ? p.round + 1 : null, cond, mode, firstStep(mode), t,
+         ['ai_free', ...AUTO_MODES].includes(mode) ? t : null, planted, getSetting('workflow_policy_version'), version);
     r = one('SELECT * FROM responses WHERE participant_id = ? AND task_id = ?', p.id, task.id);
   }
   return { task, r };
@@ -114,7 +122,12 @@ function publicTask(t) {
     answer_type: t.answer_type, options: t.options ? JSON.parse(t.options) : null, time_limit_sec: t.time_limit_sec, justify: !!t.justify };
 }
 
-const conditionText = (p, c) => getSetting(designOf(bankOf(p)) === 'hitl3' ? 'hitl_condition_instructions' : 'condition_instructions')[c];
+const conditionText = (p, c) => participantDesign(p) === 'hitl_ips' ? ({
+  1: 'First submit your independent answer and reasoning. Then submit your final answer. AI is unavailable.',
+  2: 'AI is available from the beginning. You decide and justify your own final answer.',
+  3: 'First submit your independent answer and reasoning. Then AI becomes available; you decide your final answer.',
+  4: 'First submit your independent answer and reasoning. Then consult AI, evaluate its current response and make your own final decision.',
+})[c] : getSetting(participantDesign(p) === 'hitl3' ? 'hitl_condition_instructions' : 'condition_instructions')[c];
 const LETTERS = 'ABCDEFGH';
 
 export function state(userId) {
@@ -140,7 +153,7 @@ export function state(userId) {
       consent_text: getSetting('consent_text'), consent_version: getSetting('consent_version') });
     case 'consented': return s('profile', { fields: getSetting('demographic_fields') });
     case 'profiled':
-      return s('instructions', { general: getSetting(designOf(bankOf(p)) === 'hitl3' ? 'hitl_instructions_general' : 'instructions_general'), rounds: roundsOf(p),
+      return s('instructions', { general: participantDesign(p) === 'hitl_ips' ? 'Solve the problems as instructed in each round. You will also answer new assessment questions independently, without the integrated assistant.' : getSetting(participantDesign(p) === 'hitl3' ? 'hitl_instructions_general' : 'instructions_general'), rounds: roundsOf(p),
         main_count: countTasks(p, 'main').total, final_count: countTasks(p, 'final').total });
   }
 
@@ -181,10 +194,10 @@ export function state(userId) {
     phase: task.phase, independent_check: phase === 'main' && task.phase === 'final', mode,
     progress: progress(), condition_text: cond ? conditionText(p, cond) : null,
     task: publicTask(task),
-    flow: { solo: ['final'], ai_free: ['final'], ai_only: ['final'], attempt_ai: ['initial', 'final'],
+    flow: { solo: ['final'], solo_initial: ['initial', 'final'], ai_free: ['final'], ai_only: ['final'], attempt_ai: ['initial', 'final'],
       attempt_ai_review: ['initial', 'ai', 'evaluate', 'final'], hitl: ['ai', 'evaluate', 'final'] }[mode],
     response: { id: r.id, step: r.step, started_at: r.started_at, initial_answer: r.initial_answer, initial_justification: r.justification_initial },
-    ai: { available: aiAllowed(r), visible: mode !== 'solo' && (aiAllowed(r) || chat.length > 0), chat,
+    ai: { available: aiAllowed(r), visible: !['solo', 'solo_initial'].includes(mode) && (aiAllowed(r) || chat.length > 0), chat,
       // The AI's own choice in its automatic answer (shown to the participant; it is the AI's view, not the key).
       answer: AUTO_MODES.includes(mode) ? r.ai_answer_final ?? r.ai_answer : null,   // the AI's current recommendation
       first_answer: AUTO_MODES.includes(mode) ? r.ai_answer : null,                  // its direct first answer
@@ -192,9 +205,9 @@ export function state(userId) {
       followups: mode === 'hitl' ? { done: followups(r.id), required: getSetting('hitl_min_followups') } : null },
     ask_ai_decision: r.step === 'final' && ['ai_free', 'attempt_ai'].includes(mode)
       && chat.some((c) => !c.error) && getSetting('record_ai_decision_conditions_2_3'),
-    ask_justification: !!task.justify && mode !== 'ai_only',
-    ask_mental_effort: getSetting('cognitive_load_enabled'),
-    ask_confidence: getSetting('confidence_enabled'),
+    ask_justification: (participantDesign(p) === 'hitl_ips' || !!task.justify) && mode !== 'ai_only',
+    ask_mental_effort: participantDesign(p) === 'hitl_ips' || getSetting('cognitive_load_enabled'),
+    ask_confidence: participantDesign(p) === 'hitl_ips' || getSetting('confidence_enabled'),
     server_time: now(),
   });
 }
@@ -240,7 +253,8 @@ export function start(userId) {
   if (p.status !== 'profiled') throw new Rule('The experiment cannot be started from this step.');
   let order, forms = null;
   const bank = getSetting('active_bank');
-  const conds = DESIGNS[designOf(bank)].conditions;
+  const workflow = getSetting('workflow_design') === 'legacy_auto' ? designOf(bank) : getSetting('workflow_design');
+  const conds = DESIGNS[workflow].conditions;
   if (getSetting('study_design') === 'between') order = [conds.includes(p.condition) ? p.condition : assignBalanced(conds)];
   else {
     // Condition order cycles through the Williams rows; the task-set (form) order steps on every full cycle, so
@@ -255,8 +269,10 @@ export function start(userId) {
       : conds.map((_, i) => ((k + i) % 4) + 1);
   }
   // Started while the AI is the demo mock: simulated data, kept out of the study analysis by default.
-  run(`UPDATE participants SET status = 'main', condition_order = ?, form_order = ?, bank = ?, round = 0, round_ack = -1, condition = ?, started_at = ?, simulated = ? WHERE id = ?`,
-    JSON.stringify(order), forms && JSON.stringify(forms), bank, order[0], now(), Number(getSetting('ai_provider') === 'mock'), p.id);
+  const synthetic = getSetting('research_testing_mode') === true;
+  run(`UPDATE participants SET status = 'main', condition_order = ?, form_order = ?, bank = ?, workflow_design = ?, round = 0, round_ack = -1, condition = ?, started_at = ?, simulated = ?, classification = ? WHERE id = ?`,
+    JSON.stringify(order), forms && JSON.stringify(forms), bank, workflow, order[0], now(), Number(synthetic || getSetting('ai_provider') === 'mock'),
+    synthetic ? 'SYNTHETIC TECHNICAL TEST — NOT HUMAN-PARTICIPANT DATA' : 'HUMAN_PARTICIPANT', p.id);
 }
 
 export function startRound(userId) {
@@ -294,7 +310,7 @@ export function results(p) {
   const revised = rows.filter((r) => r.auto_score_initial != null && r.auto_score_final != null);
   const order = JSON.parse(p.condition_order || '[]');
   return {
-    rounds: order.map((c, i) => ({ round: i + 1, condition: c, mode: DESIGNS[designOf(bankOf(p))].modes[c], ...sum(rows.filter((r) => r.phase === 'main' && r.round === i + 1)),
+    rounds: order.map((c, i) => ({ round: i + 1, condition: c, mode: DESIGNS[participantDesign(p)].modes[c], ...sum(rows.filter((r) => r.phase === 'main' && r.round === i + 1)),
       independent: sum(rows.filter((r) => r.phase === 'final' && r.round === i + 1)) })),
     final: sum(rows.filter((r) => r.phase === 'final')),
     // Rounds where the AI was deliberately wrong and the participant consulted it.
@@ -341,31 +357,41 @@ export function autoScore(task, answer) {
 }
 
 // Bank items with justify = 1: the chosen option plus a short written justification and trade-off (scored by people).
-function cleanJustification(task, j, mode) {
-  if (!task.justify || mode === 'ai_only') return null;
+function cleanJustification(task, j, mode, required = false) {
+  if ((!task.justify && !required) || mode === 'ai_only') return null;
   const s = typeof j === 'string' ? j.trim() : '';
   if (s.length < 10) throw new Rule('Please justify your choice in 1–3 sentences and mention one trade-off or limitation.', 400);
   if (s.length > 3000) throw new Rule('Justification is too long (3,000 characters max).', 400);
   return s;
 }
 
-function cleanConfidence(c) {
-  if (!getSetting('confidence_enabled')) return null;
+function cleanConfidence(c, required = false) {
+  if (!required && !getSetting('confidence_enabled')) return null;
+  if (c == null || c === '') throw new Rule('Please say how confident you are in your answer (0–100%).', 400);
   const v = Number(c);
   if (!Number.isInteger(v) || v < 0 || v > 100) throw new Rule('Please say how confident you are in your answer (0–100%).', 400);
   return v;
 }
 
-export function submitInitial(userId, answer, confidence, justification) {
-  const { task, r } = active(userId);
+function cleanEffort(value, message = 'Please rate your mental effort (1–9).', required = false) {
+  if (!required && !getSetting('cognitive_load_enabled')) return null;
+  const effort = Number(value);
+  if (!Number.isInteger(effort) || effort < 1 || effort > 9) throw new Rule(message, 400);
+  return effort;
+}
+
+export function submitInitial(userId, answer, confidence, justification, mentalEffort) {
+  const { p, task, r } = active(userId);
   if (r.step !== 'initial') throw new Rule('An initial answer is not expected at this step.');
   const a = cleanAnswer(task, answer);
-  const just = cleanJustification(task, justification, modeOf(r));
-  const conf = cleanConfidence(confidence);
+  const required = participantDesign(p) === 'hitl_ips';
+  const just = cleanJustification(task, justification, modeOf(r), required);
+  const conf = cleanConfidence(confidence, required);
+  const effort = cleanEffort(mentalEffort, 'Please rate the mental effort for your independent attempt (1–9).', required);
   const t = now();
   run(`UPDATE responses SET initial_answer = ?, justification_initial = ?, initial_submitted_at = ?, time_initial_ms = ?, attempts = attempts + 1,
-       auto_score_initial = ?, confidence_initial = ?, step = ?, ai_unlocked_at = ? WHERE id = ?`,
-    a, just, t, ms(r.started_at, t), autoScore(task, a), conf, modeOf(r) === 'attempt_ai_review' ? 'ai' : 'final', t, r.id);
+       auto_score_initial = ?, confidence_initial = ?, mental_effort_initial = ?, step = ?, ai_unlocked_at = ? WHERE id = ?`,
+    a, just, t, ms(r.started_at, t), autoScore(task, a), conf, effort, modeOf(r) === 'attempt_ai_review' ? 'ai' : 'final', t, r.id);
 }
 
 // The participant left the page (tab switch / window blur) while a task was open. Best-effort integrity signal.
@@ -397,7 +423,7 @@ export function parseChoice(task, text) {
 }
 
 export async function askAI(userId, prompt) {
-  const { task, r } = active(userId);
+  const { p, task, r } = active(userId);
   if (!aiAllowed(r)) throw new Rule('The AI assistant is not available at this step.', 403);
   const text = typeof prompt === 'string' ? prompt.trim() : '';
   if (!text) throw new Rule('Please type a question.', 400);
@@ -407,7 +433,7 @@ export async function askAI(userId, prompt) {
   if (text.length > 4000) throw new Rule('Question is too long (4,000 characters max).', 400);
   const used = one('SELECT COUNT(*) AS n FROM ai_interactions WHERE response_id = ?', r.id).n;
   if (used >= getSetting('ai_max_prompts_per_task')) throw new Rule('You have reached the question limit for this task.');
-  await callAI(r, task, text);
+  await callAI(r, task, text, r.step, userId);
 }
 
 // AI-answers-first modes: as soon as the item opens, the AI receives the full problem and answers it.
@@ -431,9 +457,11 @@ export async function ensureAutoAnswer(userId) {
   return true;
 }
 
-async function callAI(r, task, text, step = r.step) {
-  const provider = getSetting('ai_provider');
-  const model = getSetting('ai_model');
+async function callAI(r, task, text, step = r.step, userId = null) {
+  // Research Testing Mode is deterministic even if a researcher normally uses a live model.
+  const syntheticSession = one('SELECT classification FROM participants WHERE id = ?', r.participant_id)?.classification === 'SYNTHETIC TECHNICAL TEST — NOT HUMAN-PARTICIPANT DATA';
+  const provider = syntheticSession ? 'mock' : getSetting('ai_provider');
+  const model = provider === 'mock' ? 'mock' : getSetting('ai_model');
   const requested = now();
   const { lastInsertRowid: id } = run(
     `INSERT INTO ai_interactions (response_id, step, prompt, provider, model, requested_at) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -488,6 +516,22 @@ async function callAI(r, task, text, step = r.step) {
       run('UPDATE ai_interactions SET choice = ? WHERE id = ?', choice, id);
       if (hitlDesign) run('UPDATE responses SET ai_answer_final = ?, auto_score_ai_final = ? WHERE id = ?', choice, autoScore(task, choice), r.id);
     }
+    // An evaluation is evidence about a particular AI response version.  Preserve it as
+    // invalidated evidence rather than silently overwriting it when a later AI reply arrives.
+    if (modeOf(r) === 'attempt_ai_review' && ['evaluate', 'final'].includes(r.step)) {
+      const evaluation = one('SELECT * FROM critical_evaluations WHERE response_id = ?', r.id);
+      if (evaluation) {
+        tx(() => {
+          const previous = one(`SELECT id FROM critical_evaluation_versions WHERE response_id = ? AND status = 'valid' ORDER BY id DESC LIMIT 1`, r.id);
+          if (previous) run(`UPDATE critical_evaluation_versions SET status = 'invalidated', invalidated_at = ?, invalidation_reason = ? WHERE id = ?`, now(), 'New AI response after evaluation.', previous.id);
+          else run(`INSERT INTO critical_evaluation_versions (response_id, evaluated_ai_interaction_id, status, invalidated_at, invalidation_reason, evaluation_json, submitted_at)
+               VALUES (?, ?, 'invalidated', ?, ?, ?, ?)`, r.id, null, now(), 'New AI response after evaluation.', JSON.stringify(evaluation), evaluation.submitted_at);
+          run('DELETE FROM critical_evaluations WHERE response_id = ?', r.id);
+          run(`UPDATE responses SET step = 'ai', ai_decision = NULL, eval_opened_at = NULL WHERE id = ?`, r.id);
+        });
+        evidenceForUser(userId, 'critical_evaluation.invalidated', 'info', { response_id: r.id, ai_interaction_id: Number(id), reason: 'AI response changed' }, r.id);
+      }
+    }
     return out.text;
   } catch (e) {
     const done = now();
@@ -518,8 +562,10 @@ export function submitEvaluation(userId, body) {
   if (!REVIEW_MODES.includes(modeOf(r)) || r.step !== 'evaluate') throw new Rule('Evaluation is not expected at this step.');
   // Human in the loop asks two more review questions: is the reasoning technically correct, and was a requirement ignored?
   const loop = modeOf(r) === 'hitl';
-  const enums = loop ? { ...ENUMS, reasoning_correct: ENUMS.believes_correct, context_suitable: ENUMS.believes_correct, tradeoffs_considered: ENUMS.believes_correct } : ENUMS;
-  const texts = loop ? [...TEXTS, 'ignored_requirements'] : TEXTS;
+  const structured = modeOf(r) === 'attempt_ai_review' && participantDesign(p) === 'hitl_ips';
+  const enums = loop ? { ...ENUMS, reasoning_correct: ENUMS.believes_correct, context_suitable: ENUMS.believes_correct, tradeoffs_considered: ENUMS.believes_correct }
+    : structured ? { ...ENUMS, context_suitable: ENUMS.believes_correct } : ENUMS;
+  const texts = loop || structured ? [...TEXTS, 'ignored_requirements'] : TEXTS;
   for (const [k, vals] of Object.entries(enums)) if (!vals.includes(body?.[k])) throw new Rule('Please answer every question in the evaluation.', 400);
   for (const k of texts) {
     if (typeof body[k] !== 'string' || !body[k].trim()) throw new Rule('Please answer every question in the evaluation (write "none" if nothing applies).', 400);
@@ -530,16 +576,27 @@ export function submitEvaluation(userId, body) {
          decision, justification, started_at, submitted_at, reasoning_correct, ignored_requirements, context_suitable, tradeoffs_considered)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.id, body.agrees, body.believes_correct, ...TEXTS.slice(0, 3).map((k) => body[k].trim()), body.decision,
-      body.justification.trim(), r.eval_opened_at, now(), loop ? body.reasoning_correct : null, loop ? body.ignored_requirements.trim() : null,
-      loop ? body.context_suitable : null, loop ? body.tradeoffs_considered : null);
+      body.justification.trim(), r.eval_opened_at, now(), loop ? body.reasoning_correct : null, loop || structured ? body.ignored_requirements.trim() : null,
+      loop || structured ? body.context_suitable : null, loop ? body.tradeoffs_considered : null);
     run(`UPDATE responses SET step = 'final', ai_decision = ? WHERE id = ?`, body.decision, r.id);
+    const current = one(`SELECT id FROM ai_interactions WHERE response_id = ? AND error IS NULL AND response_text IS NOT NULL ORDER BY id DESC LIMIT 1`, r.id);
+    run(`INSERT INTO critical_evaluation_versions (response_id, evaluated_ai_interaction_id, status, evaluation_json, submitted_at)
+         VALUES (?, ?, 'valid', ?, ?)`, r.id, current?.id ?? null, JSON.stringify(body), now());
   });
 }
 
 export function submitFinal(userId, { answer, mental_effort, ai_decision, confidence, justification } = {}) {
-  const { task, r } = active(userId);
-  if (r.step !== 'final') throw new Rule('A final answer is not expected at this step.');
+  const { p, task, r } = active(userId);
   const mode = modeOf(r);
+  if (one(`SELECT 1 FROM ai_interactions WHERE response_id = ? AND responded_at IS NULL AND error IS NULL`, r.id))
+    throw new Rule('Wait for the pending AI response before final submission.');
+  if (r.step !== 'final') {
+    if (mode === 'attempt_ai_review')
+      throw new Rule('Cannot submit the final answer: evaluate the current AI response, select Accept, Modify, or Reject, and provide a justification.');
+    throw new Rule('A final answer is not expected at this step.');
+  }
+  if (mode === 'attempt_ai_review' && !one('SELECT 1 FROM critical_evaluations WHERE response_id = ?', r.id))
+    throw new Rule('Cannot submit the final answer: the current AI response must be evaluated with a decision and justification.');
   // Direct AI adoption: the participant is instructed to submit the AI's answer unchanged, but chooses it
   // themselves; whether they adopted it is recorded (ai_decision accept / reject, answer_changed).
   const a = cleanAnswer(task, answer);
@@ -548,14 +605,11 @@ export function submitFinal(userId, { answer, mental_effort, ai_decision, confid
   // AI only: the justification on record is the AI's own explanation (source 'ai'); otherwise the participant's.
   const aiText = mode === 'ai_only' && task.justify && a === r.ai_answer
     ? one(`SELECT response_text FROM ai_interactions WHERE response_id = ? AND step = 'auto' AND response_text IS NOT NULL ORDER BY id DESC LIMIT 1`, r.id)?.response_text : null;
-  const just = aiText ?? cleanJustification(task, justification, mode);
+  const required = participantDesign(p) === 'hitl_ips';
+  const just = aiText ?? cleanJustification(task, justification, mode, required);
   const source = aiText ? 'ai' : just ? 'participant' : null;
-  const conf = cleanConfidence(confidence);
-  let effort = null;
-  if (getSetting('cognitive_load_enabled')) {
-    effort = Number(mental_effort);
-    if (!Number.isInteger(effort) || effort < 1 || effort > 9) throw new Rule('Please rate your mental effort (1–9).', 400);
-  }
+  const conf = cleanConfidence(confidence, required);
+  const effort = cleanEffort(mental_effort, undefined, required);
   let decision = r.ai_decision;
   const usedAI = one('SELECT COUNT(*) AS n FROM ai_interactions WHERE response_id = ? AND error IS NULL', r.id).n > 0;
   if (mode === 'ai_only') decision = r.ai_answer == null ? null : a === r.ai_answer ? 'accept' : 'reject';

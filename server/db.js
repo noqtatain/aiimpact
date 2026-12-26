@@ -8,6 +8,9 @@ import path from 'node:path';
 // the old place (./data/study.db) is copied there once, never deleted.
 const legacy = path.resolve('data/study.db');
 const file = process.env.DB_FILE || path.join(homedir(), 'aiimpact-data', 'study.db');
+// Remember this before opening SQLite: opening a missing file creates it.  We only take a
+// pre-migration snapshot of an existing study database, never of a fresh install.
+const existingDatabase = file !== ':memory:' && existsSync(file);
 if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
 if (!process.env.DB_FILE && !existsSync(file) && existsSync(legacy))
   for (const ext of ['', '-wal', '-shm']) if (existsSync(legacy + ext)) copyFileSync(legacy + ext, file + ext);
@@ -177,6 +180,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 `);
 
+// Back up an existing study before any additive HITL-IPS migration runs.  WAL is
+// checkpointed so the snapshot is a consistent, restorable SQLite file.
+db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`);
+const hitlMigration = 'hitl_ips_evidence_v1';
+if (existingDatabase && !db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(hitlMigration)) {
+  db.exec('PRAGMA wal_checkpoint(FULL)');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  copyFileSync(file, `${file}.pre-${hitlMigration}-${stamp}.bak`);
+}
+
 // Additive migrations: new columns are added in place, so existing study data is kept.
 function addColumn(table, col, def) {
   if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
@@ -249,6 +262,59 @@ addColumn('ai_interactions', 'attempts', 'INTEGER');           // provider calls
 addColumn('critical_evaluations', 'context_suitable', 'TEXT'); // C3 review: does the recommendation suit the scenario's context? yes/unsure/no
 addColumn('critical_evaluations', 'tradeoffs_considered', 'TEXT'); // C3 review: are the architectural trade-offs handled? yes/unsure/no
 
+// HITL-IPS evidence additions.  These are intentionally additive: no participant response,
+// transcript, or earlier evaluation is rewritten by a migration.
+addColumn('responses', 'mental_effort_initial', 'INTEGER');
+addColumn('responses', 'policy_version', 'TEXT');
+addColumn('responses', 'task_version', 'TEXT');
+addColumn('participants', 'classification', "TEXT NOT NULL DEFAULT 'HUMAN_PARTICIPANT'");
+addColumn('participants', 'workflow_design', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS workflow_events (
+  id INTEGER PRIMARY KEY,
+  participant_id INTEGER REFERENCES participants(id) ON DELETE CASCADE,
+  response_id INTEGER REFERENCES responses(id) ON DELETE SET NULL,
+  event_type TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('accepted','rejected','info')),
+  policy_version TEXT,
+  detail TEXT,
+  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE IF NOT EXISTS critical_evaluation_versions (
+  id INTEGER PRIMARY KEY,
+  response_id INTEGER NOT NULL REFERENCES responses(id) ON DELETE CASCADE,
+  evaluated_ai_interaction_id INTEGER REFERENCES ai_interactions(id) ON DELETE SET NULL,
+  status TEXT NOT NULL CHECK (status IN ('valid','invalidated')),
+  invalidated_at TEXT,
+  invalidation_reason TEXT,
+  evaluation_json TEXT NOT NULL,
+  submitted_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS technical_test_runs (
+  id INTEGER PRIMARY KEY,
+  label TEXT NOT NULL,
+  application_version TEXT NOT NULL,
+  executed_at TEXT NOT NULL,
+  completed_at TEXT,
+  status TEXT NOT NULL CHECK (status IN ('running','passed','failed')),
+  notes TEXT
+);
+CREATE TABLE IF NOT EXISTS technical_test_results (
+  id INTEGER PRIMARY KEY,
+  run_id INTEGER NOT NULL REFERENCES technical_test_runs(id) ON DELETE CASCADE,
+  test_id TEXT NOT NULL,
+  expected_behavior TEXT NOT NULL,
+  observed_behavior TEXT,
+  status TEXT NOT NULL CHECK (status IN ('pass','fail','not_executed')),
+  executed_at TEXT,
+  evidence TEXT,
+  defects TEXT,
+  corrections TEXT,
+  retest_result TEXT,
+  UNIQUE(run_id, test_id)
+);`);
+
+db.prepare('INSERT OR IGNORE INTO schema_migrations (id, applied_at) VALUES (?, ?)').run(hitlMigration, new Date().toISOString());
+
 
 export const now = () => new Date().toISOString();
 export const one = (sql, ...p) => db.prepare(sql).get(...p);
@@ -278,6 +344,15 @@ export function allSettings() {
 export function audit(userId, action, details) {
   run('INSERT INTO audit_log (user_id, action, details) VALUES (?, ?, ?)', userId ?? null, action,
     details ? JSON.stringify(details) : null);
+}
+
+// Immutable, participant-facing workflow evidence.  This captures both permitted state
+// transitions and rejected gate attempts; it is separate from the staff audit log.
+export function evidenceForUser(userId, eventType, outcome, detail = {}, responseId = null) {
+  const participant = userId == null ? null : one('SELECT id FROM participants WHERE user_id = ?', userId);
+  run(`INSERT INTO workflow_events (participant_id, response_id, event_type, outcome, policy_version, detail)
+       VALUES (?, ?, ?, ?, ?, ?)`, participant?.id ?? null, responseId, eventType, outcome,
+    DEFAULT_SETTINGS.workflow_policy_version, JSON.stringify(detail));
 }
 
 // Every research-protocol decision the brief leaves open lives here and is editable in Admin → Settings.
@@ -330,6 +405,9 @@ export const DEFAULT_SETTINGS = {
   active_bank: 'SA-DRAFT-0.1',            // question bank new participants start on: the 3-stage human-in-the-loop bank
   participant_access: 'name',             // 'name': join by typing a name | 'code': admin-issued anonymous ID + access key (no names stored)
   ai_provider: 'mock',                    // 'anthropic' | 'mock' (development only)
+  workflow_policy_version: 'HITL-IPS-1.0',
+  workflow_design: 'hitl_ips',
+  research_testing_mode: false,           // labels scripted technical sessions; excluded from human analytics
   ai_model: 'claude-opus-5-5',
   ai_effort: 'medium',
   ai_max_tokens: 4000,

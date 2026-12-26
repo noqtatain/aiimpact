@@ -124,7 +124,7 @@ export function participantFilter(q = {}) {
   const where = ['COALESCE(p.bank, ?) = ?'];
   const params = [active, q.bank || active];
   // Real study data by default; demo/simulated sessions (mock AI) only on request, never pooled silently.
-  if ((q.data ?? 'real') === 'real') where.push('p.simulated = 0');
+  if ((q.data ?? 'real') === 'real' || (q.data === 'all' && getSetting('workflow_design') === 'hitl_ips')) where.push('p.simulated = 0');
   else if (q.data === 'simulated') where.push('p.simulated = 1');
   if (q.status) { where.push('p.status = ?'); params.push(q.status); }
   if (q.code) { where.push('p.code LIKE ?'); params.push(`%${q.code}%`); }
@@ -145,7 +145,9 @@ export function humanMeans() {
 export function analytics(q = {}) {
   const f = participantFilter(q);
   const bankId = q.bank || getSetting('active_bank');
-  const design = designOf(bankId);
+  // New HITL-IPS sessions may use a bank originally authored for an older design.
+  // Do not infer the policy from the bank alone.
+  const design = getSetting('workflow_design') === 'hitl_ips' ? 'hitl_ips' : designOf(bankId);
   const conds = DESIGNS[design].conditions;
   const reviewCond = design === 'hitl3' ? 3 : 4; // the condition with the structured review form
   const parts = all(`SELECT p.* FROM participants p WHERE ${f.where}`, ...f.params);

@@ -11,6 +11,7 @@ const NAV = [
   ['tasks', 'Tasks', ICON('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>')],
   ['interventions', 'Interventions', ICON('<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/><path d="M8 9h8M8 13h5"/>')],
   ['evaluation', 'Evaluation', ICON('<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2h9"/>')],
+  ['technical', 'Technical tests', ICON('<path d="M9 3h6v4H9zM5 7h14v14H5z"/><path d="M9 12h6M9 16h4"/>')],
   ['settings', 'Settings', ICON('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>')],
   ['export', 'Data export', ICON('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>')],
   ['audit', 'Audit log', ICON('<path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/>')],
@@ -38,7 +39,7 @@ async function route() {
   show(page, html`<div class="skeleton" style="height:60px;margin-bottom:1rem"></div><div class="kpis">${[1, 2, 3, 4].map(() => html`<div class="skeleton"></div>`)}</div>`);
   try {
     designs = Object.fromEntries((await api('GET', '/api/admin/banks')).banks.map((b) => [b.id, b.design]));
-    const pages = { overview, results: studyResults, participants: id ? participantDetail : participants, tasks, interventions, evaluation, settings, export: exportPage, audit };
+    const pages = { overview, results: studyResults, participants: id ? participantDetail : participants, tasks, interventions, evaluation, technical, settings, export: exportPage, audit };
     await (pages[page] || overview)(page, id);
   } catch (e) { show(page, html`<div class="alert bad">${e.message}</div>`); }
 }
@@ -62,7 +63,7 @@ async function overview(page) {
     ${activeBank?.status === 'draft' && activeBank.id !== 'sample' && html`<div class="alert warn" style="margin-bottom:1rem"><strong>Pilot mode:</strong> new participants are starting on the DRAFT bank “${activeBank.title}”. Its items are not yet expert-reviewed or piloted: treat this data as pilot data only. Change it in <a href="#/settings">Settings → Question banks</a>.</div>`}
     <form class="filters" id="filters" aria-label="Filters">
       <div class="field"><label for="f-bank">Question bank</label><select id="f-bank" name="bank">${B.banks.map((b) => html`<option value="${b.id}">${b.title}${b.id === B.active ? ' (active)' : ''}</option>`)}</select></div>
-      <div class="field"><label for="f-data">Data</label><select id="f-data" name="data"><option value="real">Real study data</option><option value="simulated">Simulated (demo)</option><option value="all">All</option></select></div>
+      <div class="field"><label for="f-data">Data</label><select id="f-data" name="data"><option value="real">Real study data</option><option value="simulated">Synthetic technical tests</option></select></div>
       <div class="field"><label for="f-cond">Condition</label><select id="f-cond" name="condition"><option value="">All</option>${Object.entries(condLabels(designs[filters.bank])).map(([c, l]) => html`<option value="${c}">C${c} · ${l}</option>`)}</select></div>
       <div class="field"><label for="f-status">Status</label><select id="f-status" name="status"><option value="">All</option>${Object.entries(STATUS).map(([k, [l]]) => html`<option value="${k}">${l}</option>`)}</select></div>
       <div class="field"><label for="f-task">Task</label><select id="f-task" name="task_id"><option value="">All tasks</option>${tasksList.map((t) => html`<option value="${t.id}">${t.phase === 'final' ? '[Final] ' : ''}${t.title}</option>`)}</select></div>
@@ -526,6 +527,8 @@ async function settings(page) {
       ${chk('confidence_enabled', 'Ask how sure participants are (0–100%) with every answer')}
       ${chk('self_estimate_enabled', 'At the end, ask participants to estimate how many questions they got right')}
       ${chk('record_ai_decision_conditions_2_3', 'Conditions 2 & 3: ask whether the AI suggestion was accepted, modified or rejected when submitting')}
+      <div class="alert warn" style="margin:.5rem 0 1rem">${chk('research_testing_mode', 'Research Testing Mode: use deterministic scripted AI and label every newly started session as SYNTHETIC TECHNICAL TEST — NOT HUMAN-PARTICIPANT DATA')}
+        <div class="small">Keep this off for real recruitment. Synthetic sessions are excluded from the default human-participant analytics view.</div></div>
       ${inp('evaluators_per_answer', 'Default evaluators per answer', 'number')}`)}
     ${section('sec-texts', 'Participant-facing text', 'Replace drafts with your ethics-approved wording.', html`
       ${inp('study_title', 'Study title')}
@@ -630,6 +633,16 @@ async function exportPage(page) {
       e.target.reset();
     });
   };
+}
+
+async function technical(page) {
+  const data = await api('GET', '/api/admin/technical-tests');
+  const latest = data.runs[0];
+  const rows = latest ? data.results.filter((r) => r.run_id === latest.id) : [];
+  show(page, html`<div class="page-h"><div><h1>Technical evaluation</h1><p>Executed backend workflow checks. Synthetic records are never included in human-participant analytics.</p></div></div>
+    ${latest ? html`<div class="card"><p><strong>${latest.label}</strong> · ${latest.application_version} · ${dt(latest.executed_at)} · <span class="badge ${latest.status === 'passed' ? 'good' : 'warn'}">${latest.status}</span></p>
+      <div class="table-wrap"><table><thead><tr><th>ID</th><th>Result</th><th>Observed behaviour</th><th>Evidence</th></tr></thead><tbody>${rows.map((r) => html`<tr><td class="mono">${r.test_id}</td><td>${r.status}</td><td class="small">${r.observed_behavior || '—'}</td><td class="small mono">${r.evidence || '—'}</td></tr>`)}</tbody></table></div></div>`
+      : html`<div class="empty"><strong>Not executed</strong><p>The dedicated technical test suite has not written a report to this database yet.</p></div>`}`);
 }
 
 // ======================= Audit =======================
@@ -805,7 +818,7 @@ async function studyResults(page) {
     <div class="page-h"><div><h1>Study results: all participants</h1><p>Accuracy with and without the human in the loop, across every participant in the selected bank. Descriptive figures with paired sign tests; use the export for full inferential analysis.</p></div>
       <div class="row" style="gap:.5rem">
         <select id="r-bank" class="btn-sm" style="width:auto">${loopBanks.map((b) => html`<option value="${b.id}" ${b.id === bank ? raw('selected') : ''}>${b.title}</option>`)}</select>
-        <select id="r-data" class="btn-sm" style="width:auto">${[['real', 'Real study data'], ['simulated', 'Simulated (demo)'], ['all', 'All']].map(([v, l]) => html`<option value="${v}" ${v === data ? raw('selected') : ''}>${l}</option>`)}</select></div></div>
+        <select id="r-data" class="btn-sm" style="width:auto">${[['real', 'Real study data'], ['simulated', 'Synthetic technical tests']].map(([v, l]) => html`<option value="${v}" ${v === data ? raw('selected') : ''}>${l}</option>`)}</select></div></div>
     ${data !== 'real' ? html`<div class="alert warn" style="margin-bottom:1rem"><strong>${data === 'simulated' ? 'Simulated data only' : 'Includes simulated data'}:</strong> demo sessions with the mock AI. Do not report these numbers.</div>`
       : a.simulated_participants ? html`<div class="alert info" style="margin-bottom:1rem">${a.simulated_participants} simulated (demo) participants are not included.</div>` : ''}
     <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">

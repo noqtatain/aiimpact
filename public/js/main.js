@@ -69,6 +69,7 @@ async function login(as = location.hash === '#/staff' ? 'staff' : 'participant',
         <p class="muted small">Administrators and human evaluators. Participants: enter your name to take the study.</p>
         <form id="login-form" novalidate>
           <div class="field"><label for="u">Username</label><input id="u" name="username" type="text" autocomplete="username" required autocapitalize="none"></div>
+          <div class="field"><label for="staff-pw">Password</label><input id="staff-pw" name="password" type="password" autocomplete="current-password" required></div>
           <div id="login-err" class="alert bad" hidden role="alert"></div>
           <button class="btn btn-primary" style="width:100%;margin-top:.5rem" type="submit">Sign in</button>
         </form>
@@ -90,13 +91,7 @@ async function login(as = location.hash === '#/staff' ? 'staff' : 'participant',
       try {
         let role = as;
         if (as === 'participant' && !byCode) await api('POST', '/api/join', formData(form));
-        else await api('POST', '/api/login', { ...formData(form), as }).catch(async (x) => {
-          // A name that is not a staff account on the staff form: sign them in as a participant (anyone may take the study).
-          if (as !== 'staff' || byCode || x.message !== 'Username not recognised.') throw x;
-          history.replaceState(null, '', '/');   // participant context (sid cookie), so an existing study session resumes
-          await api('POST', '/api/join', { name: formData(form).username });
-          role = 'participant';
-        });
+        else await api('POST', '/api/login', { ...formData(form), as });
         // Staff land on the requested page (or Study results); participants on the study.
         if (role === 'participant') { history.replaceState(null, '', '/'); location.hash = ''; }
         else if (location.hash === '#/staff') history.replaceState(null, '', '#/results');

@@ -8,7 +8,7 @@ export function datasets() {
   const crit = all('SELECT id, key FROM rubric_criteria ORDER BY bank, sort_order, id');
 
   // display_name is deliberately excluded: exports carry the anonymous code only.
-  const participants = all(`SELECT p.code AS participant_code, p.simulated, p.bank, p.condition_order, p.form_order, p.status, p.demographics, p.created_at,
+  const participants = all(`SELECT p.code AS participant_code, p.classification, p.simulated, p.bank, p.condition_order, p.form_order, p.status, p.demographics, p.created_at,
                               p.started_at, p.completed_at, p.self_estimate, p.self_estimate_total, c.consent_version, c.agreed_at AS consented_at, c.withdrawn_at
                             FROM participants p LEFT JOIN consents c ON c.participant_id = p.id ORDER BY p.id`)
     .map(({ demographics, ...p }) => {
@@ -22,7 +22,7 @@ export function datasets() {
                        JOIN human_scores h ON h.assignment_id = a.id JOIN rubric_criteria c ON c.id = h.criterion_id
                        WHERE a.completed_at IS NOT NULL GROUP BY 1, 2, 3`)) perCrit.set(`${r.response_id}:${r.answer_kind}:${r.key}`, r.mean);
 
-  const responses = all(`SELECT r.id AS response_id, p.code AS participant_code, p.simulated, t.bank, r.round AS stage_order, r.condition, r.mode, r.phase, t.task_set AS form, t.id AS task_id,
+  const responses = all(`SELECT r.id AS response_id, p.code AS participant_code, p.classification, p.simulated, t.bank, r.policy_version, r.task_version, r.round AS stage_order, r.condition, r.mode, r.phase, t.task_set AS form, t.id AS task_id,
                            t.external_id AS item_id, json_extract(t.meta, '$.topic_id') AS topic_id, t.title AS task_title, t.category AS task_category, t.answer_type, r.step,
                            r.started_at, r.initial_answer, r.justification_initial, r.initial_submitted_at, r.ai_unlocked_at, r.eval_opened_at,
                            r.ai_answer AS ai_initial_answer, r.auto_score_ai AS ai_initial_correct,
@@ -34,7 +34,7 @@ export function datasets() {
                            (SELECT i.model FROM ai_interactions i WHERE i.response_id = r.id AND i.response_text IS NOT NULL ORDER BY i.id LIMIT 1) AS ai_model,
                            r.final_answer, r.justification_final, r.justification_source, r.final_submitted_at, r.time_initial_ms, r.time_total_ms, r.attempts,
                            r.answer_changed, r.edit_distance, r.ai_decision, r.mental_effort,
-                           r.auto_score_initial, r.auto_score_final, r.confidence_initial, r.confidence_final, r.focus_losses,
+                           r.auto_score_initial, r.auto_score_final, r.confidence_initial, r.confidence_final, r.mental_effort_initial, r.focus_losses,
                            t.ai_misleading AS item_designated_incorrect_ai, COALESCE(r.ai_planted, t.ai_misleading) AS ai_deliberately_incorrect, t.ai_planted_answer,
                            (r.final_answer = t.ai_planted_answer) AS followed_planted_ai,
                            (SELECT COUNT(*) FROM ai_interactions i WHERE i.response_id = r.id AND i.error IS NULL) AS ai_prompt_count
@@ -67,6 +67,15 @@ export function datasets() {
                                     FROM critical_evaluations c JOIN responses r ON r.id = c.response_id
                                     JOIN participants p ON p.id = r.participant_id ORDER BY c.id`);
 
+  const critical_evaluation_versions = all(`SELECT v.id AS evaluation_version_id, v.response_id, p.code AS participant_code, v.evaluated_ai_interaction_id,
+                                               v.status, v.invalidated_at, v.invalidation_reason, v.evaluation_json, v.submitted_at
+                                            FROM critical_evaluation_versions v JOIN responses r ON r.id = v.response_id
+                                            JOIN participants p ON p.id = r.participant_id ORDER BY v.id`);
+  const workflow_events = all(`SELECT e.id AS event_id, p.code AS participant_code, e.response_id, e.event_type, e.outcome, e.policy_version, e.detail, e.at
+                               FROM workflow_events e LEFT JOIN participants p ON p.id = e.participant_id ORDER BY e.id`);
+  const technical_test_runs = all('SELECT * FROM technical_test_runs ORDER BY id');
+  const technical_test_results = all('SELECT * FROM technical_test_results ORDER BY run_id, test_id');
+
   // evaluator_id is the internal numeric id (pseudonymous), enough for inter-rater analysis.
   const human_scores = all(`SELECT a.id AS assignment_id, a.evaluator_id, a.response_id, p.code AS participant_code, r.condition,
                               r.phase, r.task_id, a.answer_kind, c.key AS criterion, h.score, c.max_score, a.comment, a.completed_at
@@ -85,7 +94,7 @@ export function datasets() {
 
     .map((c) => ({ ...c, category: INTERVENTION_GROUP[c.code] ?? null }));
 
-  return { participants, responses, ai_interactions, critical_evaluations, human_scores, tasks, intervention_codes };
+  return { participants, responses, ai_interactions, critical_evaluations, critical_evaluation_versions, workflow_events, technical_test_runs, technical_test_results, human_scores, tasks, intervention_codes };
 }
 
 const cell = (v) => {

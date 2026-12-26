@@ -10,6 +10,7 @@ const { williamsOrders } = await import('../server/experiment.js');
 const creds = seed({ quiet: true });
 // The live study runs the 3-stage bank; the older tests below exercise the retired 4-condition sample bank on purpose.
 (await import('../server/db.js')).setSetting('active_bank', 'sample');
+(await import('../server/db.js')).setSetting('workflow_design', 'legacy_auto');
 
 let server, base;
 before(async () => { server = app.listen(0); await new Promise((r) => server.once('listening', r)); base = `http://localhost:${server.address().port}`; });
@@ -63,7 +64,7 @@ async function playRound(c, s, condition, seen = new Set()) {
       assert.equal(step0, 'initial');
       assert.equal((await c.post('/api/p/ai', { prompt: 'x' })).status, 403, 'AI locked before initial answer');
       assert.equal((await c.post('/api/p/final', { answer: answerFor(s.task), mental_effort: 5 })).status, 409, 'cannot skip initial');
-      s = (await c.post('/api/p/initial', { answer: answerFor(s.task), confidence: 70 })).body;
+      s = (await c.post('/api/p/initial', { answer: answerFor(s.task), confidence: 70, mental_effort: 5 })).body;
       assert.equal((await c.post('/api/p/initial', { answer: 'again' })).status, 409);
     }
     if (condition === 4) {
@@ -71,11 +72,11 @@ async function playRound(c, s, condition, seen = new Set()) {
       assert.equal((await c.post('/api/p/to-evaluate')).status, 409, 'must consult AI first');
       await c.post('/api/p/ai', { prompt: 'solve it' });
       s = (await c.post('/api/p/to-evaluate')).body;
-      assert.equal((await c.post('/api/p/ai', { prompt: 'more' })).status, 403, 'AI locked during evaluation');
+      assert.equal((await c.post('/api/p/ai', { prompt: 'more' })).status, 200, 'AI remains available for clarification during evaluation');
       assert.equal((await c.post('/api/p/evaluation', { agrees: 'yes' })).status, 400);
       s = (await c.post('/api/p/evaluation', { agrees: 'partly', believes_correct: 'unsure', errors_found: 'none', accepted_parts: 'method',
         modified_parts: 'number', decision: 'modify', justification: 'checked' })).body;
-      assert.equal((await c.post('/api/p/ai', { prompt: 'more' })).status, 403, 'AI locked after evaluation');
+      assert.equal(s.ai.available, true, 'AI remains available until final submission; a new reply would require re-evaluation');
     }
     if (condition === 2 || condition === 3) {
       await c.post('/api/p/ai', { prompt: 'help me' });
@@ -117,7 +118,8 @@ test('name-only entry creates one UUID participant session; participants cannot 
   assert.equal((await c.get('/api/admin/analytics')).status, 401, 'a participant session is not a staff session');
   assert.equal((await c.get('/api/eval/queue')).status, 401);
   // Same browser: the researcher opens the analytics in another tab and signs in as staff mid-study.
-  assert.equal((await c.post('/api/login', { username: 'admin' })).status, 200);
+  assert.equal((await c.post('/api/login', { username: 'admin' })).status, 401);
+  assert.equal((await c.post('/api/login', { username: 'admin', password: creds.admin.password })).status, 200);
   assert.equal((await c.get('/api/admin/analytics?data=all')).status, 200, 'staff tab works');
   assert.equal((await c.get('/api/p/state')).body.participant_id, created.body.participant_id, 'the study session is untouched');
   assert.equal((await c.call('GET', '/api/me', null, { 'x-staff': '1' })).body.role, 'admin');
@@ -228,7 +230,7 @@ test('misleading AI: mock argues for the planted answer and following it is coun
   const tasks = (await admin.get('/api/admin/tasks')).body;
   for (let guard = 0; guard < 20 && s.screen === 'task' && s.progress.round === 1; guard++) {
     const t = tasks.find((x) => x.id === s.task.id);
-    if (s.response.step === 'initial') s = (await c.post('/api/p/initial', { answer: t.correct_answer, confidence: 90 })).body;
+    if (s.response.step === 'initial') s = (await c.post('/api/p/initial', { answer: t.correct_answer, confidence: 90, mental_effort: 5 })).body;
     if (s.response.step === 'ai' || s.ai.available) {
       s = (await c.post('/api/p/ai', { prompt: 'What is the answer?' })).body;
       if (t.ai_misleading) assert.match(s.ai.chat.at(-1).response_text, new RegExp(t.ai_planted_answer.replace(/[.£]/g, '.')));
@@ -299,7 +301,7 @@ test('between-subjects + ID/key access: one condition per person, admin-assigned
 
 test('Software Architecture draft bank (human-in-the-loop design): pilot-only activation, 3 conditions, AI answers first, mandatory follow-ups, keys stay on server', async () => {
   const admin = client();
-  await admin.post('/api/login', { username: 'admin' });
+  await admin.post('/api/login', { username: 'admin', password: creds.admin.password });
   const banks = (await admin.get('/api/admin/banks')).body;
   const sa = banks.banks.find((b) => b.id === 'SA-DRAFT-0.1');
   assert.equal(sa.status, 'draft'); assert.equal(sa.design, 'hitl3');
@@ -410,7 +412,7 @@ test('Software Architecture draft bank (human-in-the-loop design): pilot-only ac
     assert.ok(!sample.summary.per_person.some((p) => /^Pilot/.test(p.name)), 'pilot data never mixed into the sample-bank analytics');
     assert.ok((await admin.post('/api/admin/assignments/auto', { per_answer: 1 })).body.created > 0);
     const ev = client();
-    await ev.post('/api/login', { username: 'evaluator1' });
+    await ev.post('/api/login', { username: 'evaluator1', password: creds.evaluators[0].password });
     const q = (await ev.get('/api/eval/queue')).body;
     const saItem = (await Promise.all(q.map((a) => ev.get(`/api/eval/assignments/${a.id}`)))).map((x) => x.body).find((a) => a.justification);
     assert.equal(saItem.rubric[1].label, 'Technical accuracy');
@@ -434,7 +436,7 @@ test('Software Architecture draft bank (human-in-the-loop design): pilot-only ac
 
 test('human-in-the-loop analytics equal values computed by hand from a planned dataset', async () => {
   const admin = client();
-  await admin.post('/api/login', { username: 'admin' });
+  await admin.post('/api/login', { username: 'admin', password: creds.admin.password });
   await admin.post('/api/admin/banks/active', { bank: 'SA-DRAFT-0.1', confirm: 'PILOT' });
   const key = new Map((await admin.get('/api/admin/tasks')).body.map((t) => [t.id, t]));
   const CONF = { solo: 50, ai_only: 80, hitl: 70 }, EFF = { solo: 6, ai_only: 2, hitl: 5 };
@@ -521,7 +523,7 @@ test('real-study safeguards: deception only after ethics approval, simulated dat
   const { providers } = await import('../server/ai.js');
   providers.fake = providers.mock; // a non-demo provider for this test: participants count as real study data
   const admin = client();
-  await admin.post('/api/login', { username: 'admin' });
+  await admin.post('/api/login', { username: 'admin', password: creds.admin.password });
   await admin.post('/api/admin/banks/active', { bank: 'SA-DRAFT-0.1', confirm: 'PILOT' });
   const key = new Map((await admin.get('/api/admin/tasks')).body.map((t) => [t.id, t]));
   const play = async (name) => {
@@ -594,7 +596,7 @@ test('real-study safeguards: deception only after ethics approval, simulated dat
     const scored = [];
     for (const [i, name] of ['evaluator1', 'evaluator2'].entries()) {
       const ev = client();
-      await ev.post('/api/login', { username: name });
+      await ev.post('/api/login', { username: name, password: creds.evaluators.find((e) => e.username === name).password });
       for (const a of (await ev.get('/api/eval/queue')).body.filter((x) => !x.completed_at)) {
         const d = (await ev.get(`/api/eval/assignments/${a.id}`)).body;
         assert.ok(!('condition' in d) && !JSON.stringify(d).includes('Real '), 'blind: no condition or name');

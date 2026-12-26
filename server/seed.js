@@ -61,10 +61,6 @@ export function insertTasks(list = TASKS) {
 
 export function seed({ quiet = false } = {}) {
   importBanks(); // idempotent: adds new draft banks, never changes existing data
-  // The study runs only the 3-stage human-in-the-loop design: a database still pointing at a 4-condition (classic)
-  // bank is switched to the newest 3-stage bank. Nobody's data is touched.
-  const loop = one(`SELECT id FROM banks WHERE design = 'hitl3' ORDER BY imported_at DESC LIMIT 1`);
-  if (loop && one('SELECT design FROM banks WHERE id = ?', getSetting('active_bank'))?.design !== 'hitl3') setSetting('active_bank', loop.id);
   if (one('SELECT COUNT(*) AS n FROM users').n > 0) {
     // Lets the host's ADMIN_PASSWORD env var set or reset the admin password on any restart.
     if (process.env.ADMIN_PASSWORD) run(`UPDATE users SET password_hash = ? WHERE role = 'admin' AND username = 'admin'`, hashSecret(process.env.ADMIN_PASSWORD));
